@@ -417,7 +417,7 @@ void MixElDabbahEditor::paint (juce::Graphics& g)
             }
         if (! aboutBoxBounds.isEmpty())
         {
-            g.setColour (juce::Colour (0xff1c1f25));
+            g.setColour (juce::Colour (0xff14161a));
             g.fillRoundedRectangle (aboutBoxBounds.toFloat(), 14.0f);
             g.setColour (juce::Colour (0xffd4af37).withAlpha (0.65f));
             g.drawRoundedRectangle (aboutBoxBounds.toFloat(), 14.0f, 2.0f);
@@ -433,32 +433,32 @@ void MixElDabbahEditor::resized()
     {
         auto s = getLocalBounds().reduced (48);
         s.removeFromTop (56);                                   // header: BeatBot left, gear right
-        settingsTitle.setBounds (s.removeFromTop (40));
-        s.removeFromTop (10);
+        settingsTitle.setBounds (s.removeFromTop (48));
+        s.removeFromTop (12);
         // About box first (pinned to the bottom), cards share what remains
-        auto aboutArea = s.removeFromBottom (320).reduced (0, 4);
+        auto aboutArea = s.removeFromBottom (304).reduced (0, 4);
         auto layoutRow = [] (juce::Rectangle<int>& card, juce::Component& ctl, int ctlW,
                              juce::Label& title, juce::Label& sub)
         {
-            auto row = card.removeFromTop (62);
-            auto inner = row.reduced (18, 6);
+            auto row = card.removeFromTop (64);
+            auto inner = row.reduced (18, 8);
             ctl.setBounds (inner.removeFromLeft (ctlW).withSizeKeepingCentre (ctlW, 36));
-            title.setBounds (inner.removeFromTop (30));
+            title.setBounds (inner.removeFromTop (28));
             sub.setBounds (inner);
         };
-        cardBounds[0] = s.removeFromTop (140); s.removeFromTop (14);
+        cardBounds[0] = s.removeFromTop (144); s.removeFromTop (12);
         {
             auto c0 = cardBounds[0];
             layoutRow (c0, langPill, 150, langTitle, langSub);
             layoutRow (c0, darkSwitch, 64, darkTitle, darkSub);
         }
-        cardBounds[1] = s.removeFromTop (140); s.removeFromTop (14);
+        cardBounds[1] = s.removeFromTop (144); s.removeFromTop (12);
         {
             auto c1 = cardBounds[1];
             layoutRow (c1, soundPill, 190, soundTitle, soundSub);
             layoutRow (c1, ytSwitch, 64, ytTitle, ytSub);
         }
-        cardBounds[2] = s.removeFromTop (78);
+        cardBounds[2] = s.removeFromTop (80);
         {
             auto c2 = cardBounds[2];
             layoutRow (c2, sizePill, 230, sizeTitle, sizeSub);
@@ -466,13 +466,13 @@ void MixElDabbahEditor::resized()
         aboutBoxBounds = aboutArea;
         {
             auto inner = aboutArea.reduced (14);
-            aboutTitle.setBounds (inner.removeFromTop (26));
-            const int pw = juce::jmin (inner.getWidth(), 140);
+            aboutTitle.setBounds (inner.removeFromTop (24));
+            const int pw = juce::jmin (inner.getWidth(), 130);
             const int ph = juce::jmin (pw * portraitImage.getHeight() / juce::jmax (1, portraitImage.getWidth()),
-                                       inner.getHeight() - 70);
+                                       inner.getHeight() - 84);
             portraitComp.setBounds (inner.removeFromTop (ph + 8).withSizeKeepingCentre (pw, ph));
-            creditLabel.setBounds (inner.removeFromTop (30));
-            phoneLabel.setBounds (inner.removeFromTop (26));
+            creditLabel.setBounds (inner.removeFromTop (28));
+            phoneLabel.setBounds (inner.removeFromTop (24));
         }
         return;
     }
