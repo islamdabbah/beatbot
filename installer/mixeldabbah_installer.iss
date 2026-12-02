@@ -20,6 +20,9 @@ SolidCompression=yes
 DiskSpanning=no
 WizardStyle=modern
 UninstallDisplayName=BeatBot
+SetupIconFile=..\assets\beatbot.ico
+UninstallIconFile=..\assets\beatbot.ico
+WizardSmallImageFile=..\assets\beatbot.ico
 
 [Files]
 ; the plugin: standard VST3 folder, found automatically by FL Studio and any VST3 host after a plugin rescan
