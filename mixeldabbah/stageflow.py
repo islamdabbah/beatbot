@@ -170,6 +170,73 @@ def default_checks():
             "master": master_ok}
 
 
+def run_adaptive(ctx, stage_runners, checks=None, max_revisits=2, emit=None):
+    """The engineer thinking on its own (his 8:30 note): start from the planner's plan,
+    re-plan after EVERY stage against the new material — skip stages that turn out
+    unneeded, add ones that turn out needed — while the bounded revisit loop keeps
+    re-checking earlier work. Every skip/add/rerun is announced with its Arabic reason.
+    Returns (ctx, log)."""
+    say = emit or (lambda m: None)
+    checks = checks or default_checks()
+    names = {s["id"]: s["name_ar"] for s in STAGES}
+    log, done, capped, revisits = [], [], set(), {}
+    announced_skips = set()
+
+    def announce_skips(pl):
+        for sid, why in pl["skipped"].items():
+            if sid not in done and sid not in announced_skips:
+                announced_skips.add(sid)
+                say(f"هعدّي {names[sid]}: {why}")
+
+    pl = plan_stages(ctx)
+    announce_skips(pl)
+    queue = list(pl["plan"])
+    for i, line in enumerate(plan_list_ar(pl), 1):
+        say(line)
+    executions = 0
+    hard_cap = max(10, len(STAGES) * (max_revisits + 2))   # replanning can never spin forever
+    while queue and executions < hard_cap:
+        sid = queue.pop(0)
+        if sid in done:
+            continue
+        executions += 1
+        if sid in stage_runners:
+            say(f"بنفّذ: {names[sid]}")
+            stage_runners[sid](ctx)
+        done.append(sid)
+        failed = None
+        for d in done:
+            if d in checks and d not in capped:
+                ok, why = checks[d](ctx)
+                if not ok:
+                    failed = (d, why)
+                    break
+        if failed:
+            d, why = failed
+            if revisits.get(d, 0) < max_revisits:
+                revisits[d] = revisits.get(d, 0) + 1
+                log.append({"stage": d, "why": why, "action": "rerun", "count": revisits[d]})
+                say(f"{why} — برجع لـ {names[d]} (محاولة {revisits[d]})")
+                idx = done.index(d)
+                redo = done[idx:]
+                done = done[:idx]
+                queue = redo + [s for s in queue if s not in redo]
+                continue
+            log.append({"stage": d, "why": why, "action": "capped"})
+            capped.add(d)
+            say(f"{why} — وصلت لحد المحاولات في {names[d]}، هكمل وأنا مبيّن ده.")
+        # re-plan against the NEW material: skip what turns out unneeded, add what's needed
+        newp = plan_stages(ctx)
+        announce_skips(newp)
+        for s in newp["plan"]:
+            if s not in done and s not in queue:
+                say(f"ضفت {names[s]} للخطة: {'، '.join(newp['reasons'].get(s, []))}")
+        queue = [s for s in HEURISTIC_ORDER if s in newp["plan"] and s not in done and s not in capped]
+    if queue:
+        log.append({"stage": None, "why": "وصلت للحد الأقصى لعدد الخطوات", "action": "hard_capped"})
+    return ctx, log
+
+
 def run_with_revisits(ctx, stage_runners, checks=None, max_revisits=2, emit=None, plan=None):
     """Run the PLAN (planner's order; defaults to plan_stages(ctx)) with the bounded
     revisit loop: after each stage, every completed stage's check re-runs against the

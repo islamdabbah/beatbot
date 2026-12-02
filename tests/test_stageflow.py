@@ -77,4 +77,52 @@ _, log3 = SF.run_with_revisits(c3, runners3, plan=["vocal_engineering", "arrange
 ok(any(e["stage"] == "vocal_engineering" for e in log3),
    "vocal check flags out-of-maqam notes after a later stage")
 
+# ---- adaptive run: re-plans after each stage as material appears ----
+exec_order = []
+def mk(sid):
+    def r(c):
+        exec_order.append(sid)
+        if sid == "arrangement":
+            c["parts"] = {"lead": [(0, 60, 1)]}
+            c["tracks"] = [{"part": "lead", "peak": 0.5, "rms": 0.1}]
+        if sid == "final_mix":
+            c["mix_peak"] = 0.5; c["mix_wav"] = "mix.wav"
+        if sid == "master":
+            c["mastered"] = True; c["master_lufs"] = -12.0
+    return r
+ad_ctx = {"vocal_notes": []}
+_, adlog = SF.run_adaptive(ad_ctx, {sid: mk(sid) for sid in ids})
+ok(exec_order == ["arrangement", "final_mix", "master"],
+   "adaptive: balanced single track -> per-instrument mixing skipped mid-run, order heuristic")
+
+exec2 = []
+def mk2(sid):
+    def r(c):
+        exec2.append(sid)
+        if sid == "arrangement":
+            c["parts"] = {"lead": [(0, 60, 1)], "bass": [(0, 40, 1)]}
+            c["tracks"] = [{"part": "lead", "peak": 1.1, "rms": 0.2}, {"part": "bass", "peak": 0.5, "rms": 0.1}]
+        if sid == "instrument_mixing":
+            c["tracks"] = [{"part": "lead", "peak": 0.8, "rms": 0.2}, {"part": "bass", "peak": 0.5, "rms": 0.1}]
+        if sid == "final_mix":
+            c["mix_peak"] = 0.6; c["mix_wav"] = "mix.wav"
+        if sid == "master":
+            c["mastered"] = True; c["master_lufs"] = -11.0
+    return r
+_, adlog2 = SF.run_adaptive({"vocal_notes": []}, {sid: mk2(sid) for sid in ids})
+ok(exec2 == ["arrangement", "instrument_mixing", "final_mix", "master"],
+   "adaptive: clipping track discovered after arrangement -> instrument mixing inserted BEFORE final mix")
+
+# adaptive revisit still capped
+exec3 = []
+def mk3(sid):
+    def r(c):
+        exec3.append(sid)
+        c["parts"] = {}   # arrangement always fails
+    return r
+r3 = {sid: (lambda c: None) for sid in ids}; r3["arrangement"] = mk3("arrangement")
+_, adlog3 = SF.run_adaptive({"vocal_notes": []}, r3, max_revisits=2)
+ok(len([e for e in adlog3 if e["action"] == "rerun"]) == 2 and any(e["action"] in ("capped", "hard_capped") for e in adlog3),
+   "adaptive: revisit cap still holds")
+
 print(f"ALL {n}")
