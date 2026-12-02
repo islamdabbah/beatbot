@@ -89,7 +89,7 @@ def _revise_in_state(text, state, outdir):
     res = TR.revise(text, {k: [tuple(e) for e in v] for k, v in state["parts"].items()}, m, r, st, opt["bpm"], opt["seed"], tracks)
     if res["status"] in ("revised",):
         state["parts"] = {k: [list(e) for e in v] for k, v in res["parts"].items()}
-        files = parts_to_midi({k: [tuple(e) for e in v] for k, v in state["parts"].items()}, bpm=opt["bpm"])
+        files = parts_to_midi({k: [tuple(e) for e in v] for k, v in state["parts"].items()}, bpm=opt["bpm"], maqam=m, root=r)
         files[res["track"]].save(os.path.join(opt["dir"], f"{res['track']}.mid"))
         _log("revise", state, {"track": res["track"], "action": res["action"]})
     return res["reply_ar"]
@@ -151,7 +151,7 @@ def step(text, state, outdir, allow_mix=True, auto_mix=False, emit=None):
     for i, seed in enumerate(SEEDS, 1):
         say(f"بعمل الشكل {i} من {len(SEEDS)}…")
         parts, bpm, structure = full_song_any(merged["maqam"], merged["root"], merged["style"], seed=seed)
-        files = parts_to_midi({k: v for k, v in parts.items() if v}, bpm=bpm)
+        files = parts_to_midi({k: v for k, v in parts.items() if v}, bpm=bpm, maqam=merged["maqam"], root=merged["root"])
         d = os.path.join(outdir, f"option{i}"); os.makedirs(d, exist_ok=True)
         for k, m in files.items():
             m.save(os.path.join(d, f"{k}.mid"))

@@ -70,6 +70,8 @@ def revise(text, parts, maqam, root, style, bpm, seed, tracks=None):
         for k in range(1, 6):
             alt, _, _ = full_song_any(maqam, root, style, seed=seed + 17 * k)
             if alt.get(tr) and alt[tr] != ev: new[tr] = alt[tr]; break
+    from .midi_engine import constrain_parts_to_maqam
+    new, _ = constrain_parts_to_maqam(new, maqam, root)   # hard gate: revisions never leave the maqam
     changed = new[tr] != ev
     names = {"simpler": "اتبسّط", "louder": "علا", "softer": "وطي", "octave_up": "طلع أوكتاف", "octave_down": "نزل أوكتاف", "regenerate": "اتغيّر"}
     return {"status": "revised" if changed else "unchanged", "track": tr, "action": act, "parts": new,

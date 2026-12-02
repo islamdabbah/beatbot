@@ -20,6 +20,10 @@ def deliver(parts, bpm, maqam, root, style, plugins, outdir, density=0.5,
                       "rhythm": "percussion", "perc": "percussion", "perc_kit": "drums",
                       "hihat": "drums", "daff": "percussion", "stab": "synth", "qanun": "qanun", "accordion": "accordion", "pad": "strings"}
     present = [(roles_for_part.get(k, k), k) for k in parts if parts[k]]
+    from .midi_engine import constrain_parts_to_maqam
+    parts, _nfix = constrain_parts_to_maqam(parts, maqam, root)   # hard gate before delivery
+    if _nfix:
+        say(f"ظبطت {_nfix} نغمة كانت بره المقام قبل التسليم.")
     say(f"بدوّر على الآلات المنصّبة عندك لـ {len(present)} تراكات…")
     match = IM.match_instruments([(r, "") for r, _ in present], plugins)
     # unified local asset selection (spec 26f): roles no installed plugin covers
@@ -54,7 +58,7 @@ def deliver(parts, bpm, maqam, root, style, plugins, outdir, density=0.5,
                 say(f"مفيش بلجن لـ {_pa(part)}، لقيت خامة على الجهاز بالاسم: {pick['name']} (تركيب الخامات لسه مش متبني).")
         fname = f"{part}_{(plug or 'UNASSIGNED').replace(' ', '_')}.mid"
         say(f"بجهّز {_pa(part)}" + (f" على {plug}…" if plug else ": مفيش آلة منصّبة تناسبه."))
-        files = parts_to_midi({part: parts[part]}, bpm=bpm)
+        files = parts_to_midi({part: parts[part]}, bpm=bpm, maqam=maqam, root=root)
         files[part].save(os.path.join(outdir, fname))
         tr = {"part": part, "role": role, "midi": fname, "plugin": plug, "rendered": None}
         if not plug:

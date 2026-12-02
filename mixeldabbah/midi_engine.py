@@ -21,15 +21,18 @@ def _set_bend_range(track, ch, semitones=2):
     track.append(mido.Message("control_change", control=38, value=0, channel=ch, time=0))
 
 def _note_abs_events(ch, pitch, vel, dur, t):
-    """Absolute-time event tuples for one note (with quarter bend handling)."""
+    """Absolute-time event tuples for one note (with quarter bend handling).
+    Priorities at equal times: note_off (0) < old bend reset (1) < new bend set (1, later
+    insertion) < note_on (2): a quarter note always sounds with ITS OWN bend, even when the
+    previous note's bend resets at the same tick."""
     quarter = (pitch % 1) != 0
     base = int(pitch)
     if quarter:
-        return [(t, 0, ("pitchwheel", ch, BEND_QUARTER)),
-                (t, 1, ("note_on", ch, base, vel)),
+        return [(t, 1, ("pitchwheel", ch, BEND_QUARTER)),
+                (t, 2, ("note_on", ch, base, vel)),
                 (t + dur, 0, ("note_off", ch, base, 0)),
                 (t + dur, 1, ("pitchwheel", ch, 0))]
-    return [(t, 1, ("note_on", ch, base, vel)),
+    return [(t, 2, ("note_on", ch, base, vel)),
             (t + dur, 0, ("note_off", ch, base, 0))]
 
 def _flush(track, ops):
@@ -168,13 +171,16 @@ def _lead_line(scale, t0, bar, bar_idx, rng):
 
 CC_MAP = {"cc1": 1, "cc11": 11, "cc64": 64, "cc65": 65}
 
-def default_expression_lanes(parts):
+def default_expression_lanes(parts, maqam=None, root=None):
     """Human-performance lanes: slides/vibrato/expression on the lead, sustain
-    pedal on sustained parts. Pass cc_lanes={} to turn it off."""
+    pedal on sustained parts. Pass cc_lanes={} to turn it off.
+    With maqam/root the slide-into-note ornament starts on a scale degree only."""
     from .controllers import lead_controllers, chord_controllers
+    from .maqam import scale_pcs24
     lanes = {}
+    pcs = scale_pcs24(maqam, root) if maqam else None
     if parts.get("lead"):
-        lanes["lead"] = lead_controllers(parts["lead"])
+        lanes["lead"] = lead_controllers(parts["lead"], pcs24=pcs)
     bar = TPQ * 4
     for nm in ("harmony", "chords"):
         evs = parts.get(nm)
@@ -183,21 +189,21 @@ def default_expression_lanes(parts):
             lanes[nm] = chord_controllers(bar, int(end // bar) + 1)
     return lanes
 
-def parts_to_midi(parts, bpm=96, names_ar=None, cc_lanes=None):
+def parts_to_midi(parts, bpm=96, names_ar=None, cc_lanes=None, maqam=None, root=None):
     """Build one combined MIDI (multi-channel) + one file per part.
     cc_lanes: optional {part: [(time, kind, value)]} with kind in
     {"bend","cc1","cc11","cc64","cc65"}. Returns {name: MidiFile}."""
     tempo = mido.bpm2tempo(bpm)
     files = {}
     chan_map = {"chords": (CH_MAIN, CH_QUARTER), "lead": (CH_MAIN, CH_QUARTER),
-                "bass": (CH_BASS, CH_BASS), "rhythm": (CH_DRUM, CH_DRUM),
+                "bass": (CH_BASS, 7), "rhythm": (CH_DRUM, CH_DRUM),
                 "harmony": (3, 5), "strings": (4, 6), "perc": (CH_DRUM, CH_DRUM),
-                "bass_808": (CH_BASS, CH_BASS), "stab": (3, 5), "qanun": (3, 5), "accordion": (3, 5), "pad": (4, 6),
+                "bass_808": (8, 10), "stab": (3, 5), "qanun": (3, 5), "accordion": (3, 5), "pad": (4, 6),
                 "hihat": (CH_DRUM, CH_DRUM), "daff": (CH_DRUM, CH_DRUM)}
     programs = {"chords": 16, "lead": 16, "bass": 33, "harmony": 23, "strings": 48,
                 "bass_808": 38, "stab": 80, "qanun": 46, "accordion": 21, "pad": 89}  # GM programs (qanun ~ harp: closest GM)
     if cc_lanes is None:
-        cc_lanes = default_expression_lanes(parts)
+        cc_lanes = default_expression_lanes(parts, maqam=maqam, root=root)
 
     def build_track(tr, name, evs, ccs, tempo):
         ch, chq = chan_map[name]
@@ -251,6 +257,29 @@ def parts_to_midi(parts, bpm=96, names_ar=None, cc_lanes=None):
     tr.append(mido.MetaMessage("end_of_track", time=TPQ))
     files["FULL_mix"] = mid
     return files
+
+# ---------- maqam hard constraint ----------
+
+def constrain_parts_to_maqam(parts, maqam, root, say=None):
+    """HARD RULE (his words): no instrument may ever play outside the project maqam.
+    Every pitched event is snapped onto the maqam's quarter-tone grid; drum/percussion
+    parts (fixed GM notes, unpitched) pass through. Returns (parts, n_corrected)."""
+    from .maqam import snap_to_maqam
+    out, fixed = {}, 0
+    for name, evs in parts.items():
+        if name in DRUM_PARTS:
+            out[name] = evs; continue
+        nev = []
+        for e in evs:
+            p, v, d, t = e[0], e[1], e[2], e[3]
+            q = snap_to_maqam(p, maqam, root)
+            if q != p:
+                fixed += 1
+            nev.append((q, v, d, t))
+        out[name] = nev
+    if say and fixed:
+        say(f"ظبطت {fixed} نغمة كانت بتطلع بره المقام، دلوقتي كل العزف جواه.")
+    return out, fixed
 
 # ---------- full song generator ----------
 
@@ -418,4 +447,5 @@ def full_song_any(maqam_name, root, style_id, octave=4, seed=42):
         extra = SV.build(style_id, voices, SONG_STRUCTURES, structure, maqam_name, root, octave, seed)
         for k, evs in extra.items():
             parts[k] = humanize(evs, seed + hash(k) % 100, timing_std=5, vel_std=6)
+    parts, _ = constrain_parts_to_maqam(parts, maqam_name, root)   # hard gate: nothing leaves outside the maqam
     return parts, bpm, structure

@@ -68,7 +68,7 @@ def generate_fill(approved, song_notes=None, bpm=96, seed=3):
     return {"kind": "genre", "events": evs, "start_s": sec["start_s"]}
 
 
-def fill_to_midi(fill, out_path, bpm=96):
+def fill_to_midi(fill, out_path, bpm=96, maqam=None, root=None):
     """Write a generated fill as a .mid file, offset to where the gap starts."""
     import mido
     from .midi_engine import parts_to_midi
@@ -76,6 +76,6 @@ def fill_to_midi(fill, out_path, bpm=96):
         raise RuntimeError("spoken intro has no MIDI")
     off = int(fill["start_s"] * bpm / 60.0 * 480)
     evs = [(p, v, d, t + off) for p, v, d, t in fill["events"]]
-    files = parts_to_midi({"lead": evs}, bpm=bpm, cc_lanes={})
+    files = parts_to_midi({"lead": evs}, bpm=bpm, cc_lanes={}, maqam=maqam, root=root)
     files["lead"].save(out_path)
     return out_path

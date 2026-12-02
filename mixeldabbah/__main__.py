@@ -78,7 +78,7 @@ def main():
             return 1
         parts, bpm, struct = full_song_any(a.maqam, a.root, a.style)
         os.makedirs(a.out, exist_ok=True)
-        files = parts_to_midi(parts, bpm=bpm)
+        files = parts_to_midi(parts, bpm=bpm, maqam=a.maqam, root=a.root)
         for name, mid in files.items():
             fp = os.path.join(a.out, f"{a.maqam}_{a.root}_{a.style}_{name}.mid")
             mid.save(fp)
@@ -180,7 +180,7 @@ def main():
         print(f"الستايل: {style} — {STYLE_MAP[style].name_ar}")
         evs = [(p, 90, 240, i * 240) for i, p in enumerate(pitches)]
         parts, bpm, struct = complete_arrangement(evs, maqam, root, style, seed=1)
-        files = parts_to_midi(parts, bpm=bpm)
+        files = parts_to_midi(parts, bpm=bpm, maqam=maqam, root=root)
         os.makedirs(a.out, exist_ok=True)
         for name, mfile in files.items():
             fp = os.path.join(a.out, f"complete_{style}_{name}.mid")

@@ -144,6 +144,23 @@ def maqam_chords(maqam, root="C", octave=4):
         chords.append({"degree": i + 1, "pitches": triad, "quality": q})
     return chords
 
+def scale_pcs24(maqam, root="C"):
+    """Allowed pitch classes on the quarter-tone grid (0..23) for maqam on root."""
+    r = NOTE_NAMES.index(root) if isinstance(root, str) else int(root)
+    return {int(round(2 * (r + iv))) % 24 for iv in MAQAMAT[maqam.lower()]}
+
+def snap_to_maqam(pitch, maqam, root="C"):
+    """Hard rule helper: nearest pitch on the quarter-tone grid whose pitch class
+    belongs to the maqam. Ties resolve downward (melodic gravity to the lower degree)."""
+    pcs = scale_pcs24(maqam, root)
+    q = int(round(pitch * 2))
+    if q % 24 in pcs:
+        return q / 2.0
+    for d in range(1, 25):
+        if (q - d) % 24 in pcs:
+            return (q - d) / 2.0
+    return q / 2.0  # unreachable: every maqam has >= 5 degrees
+
 def has_quarter_tones(maqam):
     return any((iv % 1) != 0 for iv in MAQAMAT[maqam.lower()])
 
