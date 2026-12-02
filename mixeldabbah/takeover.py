@@ -57,7 +57,7 @@ def pynput_listener(on_input):
             fired["hit"] = True
             on_input()
 
-    m = mouse.Listener(on_move=once, on_click=once, on_scroll=once)
+    m = mouse.Listener(on_click=once)   # his rule: pause on CLICK or KEY, never on mere movement
     k = keyboard.Listener(on_press=once)
     m.start(); k.start()
 
