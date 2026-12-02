@@ -83,7 +83,7 @@ void MixElDabbahProcessor::getStateInformation (juce::MemoryBlock& dest)
     xml.setAttribute ("soundVoice", soundVoice);
     xml.setAttribute ("ytLearn", ytLearn);
     xml.setAttribute ("uiSize", uiSize);
-    juce::AudioProcessor::copyXmlToMemoryBlock (xml, dest);
+    juce::AudioProcessor::copyXmlToBinary (xml, dest);
 }
 
 void MixElDabbahProcessor::setStateInformation (const void* data, int size)
