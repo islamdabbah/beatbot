@@ -2,6 +2,68 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 
+// pill-shaped segmented control (e.g. عربي | EN), like the approved settings mockup
+class SegmentedPill : public juce::Component
+{
+public:
+    std::function<void(int)> onChange;
+    void setOptions (const juce::StringArray& o) { options = o; repaint(); }
+    void setSelected (int i) { sel = juce::jlimit (0, juce::jmax (0, options.size() - 1), i); repaint(); }
+    int getSelected() const { return sel; }
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (juce::Colour (0xff26282c));
+        g.fillRoundedRectangle (r, r.getHeight() / 2.0f);
+        if (options.size() > 0 && sel >= 0 && sel < options.size())
+        {
+            const float w = r.getWidth() / (float) options.size();
+            auto hi = r.withTrimmedLeft (w * (float) sel).withWidth (w).reduced (3.0f);
+            g.setColour (juce::Colours::white);
+            g.fillRoundedRectangle (hi, hi.getHeight() / 2.0f);
+        }
+        g.setFont (14.0f);
+        for (int i = 0; i < options.size(); ++i)
+        {
+            g.setColour (i == sel ? juce::Colours::black : juce::Colours::lightgrey);
+            auto seg = getLocalBounds().toFloat().withTrimmedLeft (getWidth() / (float) options.size() * i)
+                                                 .withWidth (getWidth() / (float) options.size());
+            g.drawFittedText (options[i], seg.toNearestInt(), juce::Justification::centred, 1);
+        }
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (options.isEmpty() || onChange == nullptr) return;
+        const int i = juce::jlimit (0, options.size() - 1, e.x * options.size() / juce::jmax (1, getWidth()));
+        if (i != sel) { sel = i; repaint(); onChange (i); }
+    }
+private:
+    juce::StringArray options;
+    int sel = 0;
+};
+
+// iOS-style toggle switch, like the approved settings mockup
+class ToggleSwitch : public juce::Component
+{
+public:
+    std::function<void(bool)> onChange;
+    void setOn (bool v) { on = v; repaint(); }
+    bool isOn() const { return on; }
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (2.0f);
+        g.setColour (on ? juce::Colours::white : juce::Colour (0xff3a3d42));
+        g.fillRoundedRectangle (r, r.getHeight() / 2.0f);
+        g.setColour (on ? juce::Colours::black : juce::Colours::lightgrey);
+        const float d = r.getHeight();
+        auto knob = on ? r.removeFromRight (d) : r.removeFromLeft (d);
+        g.fillEllipse (knob.reduced (3.0f));
+    }
+    void mouseUp (const juce::MouseEvent&) override { on = ! on; repaint(); if (onChange) onChange (on); }
+private:
+    bool on = false;
+};
+
 class MixElDabbahEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -38,8 +100,14 @@ private:
     juce::Label refLabel;
     juce::TextButton listenBtn { "استمع على التراك / Listen on track" };
     juce::var refState, refPlay, confirmedRef;
-    // settings + about (overlay inside the editor)
-    juce::TextButton settingsBtn { "\xE2\x9A\x99" }, langBtn, darkBtn, closeSettingsBtn;
+    // settings + about (overlay inside the editor) — layout matches his approved 5-box mockup:
+    // card 1: اللغة / الشكل الغامق, card 2: الصوت / تعلّم من يوتيوب, card 3: حجم نافذة البرنامج, About at the bottom
+    juce::TextButton settingsBtn { "\xE2\x9A\x99" };
+    SegmentedPill langPill, soundPill, sizePill;
+    ToggleSwitch darkSwitch, ytSwitch;
+    juce::Label settingsTitle, langTitle, langSub, darkTitle, darkSub, soundTitle, soundSub,
+                ytTitle, ytSub, sizeTitle, sizeSub;
+    juce::Rectangle<int> cardBounds[3];
     juce::Label aboutTitle, creditLabel, phoneLabel;
     juce::Image portraitImage;
     juce::ImageComponent portraitComp;   // his approved portrait, settings/About page
@@ -47,6 +115,7 @@ private:
     bool darkMode = true, arabicUi = true, settingsOpen = false;
     void applyTheme();
     void showSettings (bool);
+    void updateRefEnabled();   // تعلّم من يوتيوب toggle gates the YouTube reference controls
     static juce::String creditText();
     static juce::String settingsCreditText();
     static juce::String greetingText();

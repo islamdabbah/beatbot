@@ -93,25 +93,57 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
     // WebView2 panel is created lazily (ensureYtPanel) the first time a reference
     // video is played: editor open stays fast, and headless hosts (pluginval CI)
     // never spin up a browser control they can't display.
-    for (auto* b : { &settingsBtn, &langBtn, &darkBtn, &closeSettingsBtn })
-        addChildComponent (*b);
+    addChildComponent (settingsBtn);
     settingsBtn.setVisible (true);
-    for (auto* l : { &aboutTitle, &creditLabel, &phoneLabel })
+    // settings page — matches his approved 5-box mockup; all hidden until the gear opens it
+    arabicUi = proc.uiArabic; darkMode = proc.uiDark;
+    // pills are LTR-drawn, so options are ordered to LOOK right-to-left like his mockup (selected on the right)
+    langPill.setOptions ({ "EN", "عربي" });
+    soundPill.setOptions ({ "كتابة", "صوت + كتابة" });
+    sizePill.setOptions ({ "كبير", "عادي", "صغير" });
+    langPill.setSelected (arabicUi ? 1 : 0);
+    soundPill.setSelected (proc.soundVoice ? 1 : 0);
+    sizePill.setSelected (2 - proc.uiSize);
+    darkSwitch.setOn (proc.uiDark);
+    ytSwitch.setOn (proc.ytLearn);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &settingsTitle, &langTitle, &langSub,
+            &darkTitle, &darkSub, &soundTitle, &soundSub, &ytTitle, &ytSub, &sizeTitle, &sizeSub,
+            &langPill, &soundPill, &sizePill, &darkSwitch, &ytSwitch, &aboutTitle, &creditLabel, &phoneLabel, &portraitComp })
     {
-        addChildComponent (*l);
-        l->setJustificationType (juce::Justification::centred);
+        addChildComponent (*c);
+        c->getProperties().set ("settingsComp", true);
     }
+    for (auto* l : { &langTitle, &darkTitle, &soundTitle, &ytTitle, &sizeTitle })
+    {
+        l->setFont (juce::Font (18.0f, juce::Font::bold));
+        l->setJustificationType (juce::Justification::centredRight);
+    }
+    for (auto* l : { &langSub, &darkSub, &soundSub, &ytSub, &sizeSub })
+    {
+        l->setFont (13.0f);
+        l->setJustificationType (juce::Justification::centredRight);
+        l->setColour (juce::Label::textColourId, juce::Colours::grey);
+    }
+    settingsTitle.setFont (juce::Font (24.0f, juce::Font::bold));
+    settingsTitle.setJustificationType (juce::Justification::centredRight);
     portraitImage = juce::ImageCache::getFromMemory (BinaryData::islam_portrait_png, BinaryData::islam_portrait_pngSize);
     portraitComp.setImage (portraitImage, juce::RectanglePlacement::centred);
-    addChildComponent (portraitComp);
     creditLabel.setText (settingsCreditText(), juce::dontSendNotification);
     addChat ("BeatBot", greetingText() + "\n" + creditText());
     phoneLabel.setText (phoneText(), juce::dontSendNotification);
     settingsBtn.onClick = [this] { showSettings (! settingsOpen); };
-    closeSettingsBtn.onClick = [this] { showSettings (false); };
-    langBtn.onClick = [this] { arabicUi = ! arabicUi; applyTheme(); };
-    darkBtn.onClick = [this] { darkMode = ! darkMode; applyTheme(); };
+    langPill.onChange = [this] (int i) { arabicUi = (i == 1); proc.uiArabic = arabicUi; applyTheme(); };
+    darkSwitch.onChange = [this] (bool v) { darkMode = v; proc.uiDark = v; applyTheme(); };
+    soundPill.onChange = [this] (int i) { proc.soundVoice = (i == 1); };
+    ytSwitch.onChange = [this] (bool v) { proc.ytLearn = v; updateRefEnabled(); };
+    sizePill.onChange = [this] (int i) {
+        proc.uiSize = 2 - i;
+        const float scales[3] = { 0.85f, 1.0f, 1.2f };
+        setScaleFactor (scales[i]);
+        setSize ((int) (960 * scales[i]), (int) (920 * scales[i]));
+    };
     applyTheme();
+    updateRefEnabled();
     modeBtn[3].setToggleState (true, juce::dontSendNotification);
     setMode (3);
     startTimerHz (4);
@@ -173,6 +205,8 @@ void MixElDabbahEditor::runMode()
 void MixElDabbahEditor::refSend (const juce::String& text, bool asQuery)
 {
     if (text.isEmpty()) return;
+    if (! proc.ytLearn)   // تعلّم من يوتيوب toggle gates the whole reference feature
+    { addChat ("BeatBot", arabicUi ? "تعلّم من يوتيوب مقفول من الإعدادات" : "YouTube learning is off in Settings"); return; }
     addChat ("انت", text);
     auto* o = new juce::DynamicObject();
     o->setProperty ("cmd", "ref");
@@ -231,6 +265,7 @@ void MixElDabbahEditor::addChat (const juce::String& who, const juce::String& te
 {
     chatLog.moveCaretToEnd();
     chatLog.insertTextAtCaret (who + ": " + text + "\n");
+    if (who == "BeatBot" && proc.soundVoice) proc.playChime();   // الصوت = صوت + كتابة: audible reply signal
 }
 
 void MixElDabbahEditor::sendChat()
@@ -303,21 +338,39 @@ juce::String MixElDabbahEditor::settingsCreditText() { return juce::String (juce
 void MixElDabbahEditor::showSettings (bool open)
 {
     settingsOpen = open;
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &langBtn, &darkBtn, &closeSettingsBtn, &aboutTitle, &creditLabel, &phoneLabel, &portraitComp })
-        c->setVisible (open);
     for (auto* c : getChildren())
-        if (c != &settingsBtn && c != &langBtn && c != &darkBtn && c != &closeSettingsBtn && c != &aboutTitle && c != &creditLabel && c != &phoneLabel && c != &portraitComp)
+    {
+        if (c == &settingsBtn) { c->setVisible (true); continue; }
+        if (c->getProperties().getWithDefault ("settingsComp", false))
+            c->setVisible (open);
+        else
             c->setVisible (! open && c->getProperties().getWithDefault ("hiddenByMode", true));
+    }
     if (! open) setMode (mode);              // restore the mode's own controls
     resized(); repaint();
 }
 
+void MixElDabbahEditor::updateRefEnabled()
+{
+    const bool on = proc.ytLearn;
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &refIn, &refBtn, &yesBtn, &noBtn, &openYtBtn })
+        c->setEnabled (on);
+}
+
 void MixElDabbahEditor::applyTheme()
 {
-    langBtn.setButtonText (arabicUi ? juce::String (juce::CharPointer_UTF8 ("\xD8\xA7\xD9\x84\xD9\x84\xD8\xBA\xD8\xA9: \xD8\xB9\xD8\xB1\xD8\xA8\xD9\x8A (\xD8\xA7\xD8\xB6\xD8\xBA\xD8\xB7 \xD9\x84\xD9\x84\xD8\xA5\xD9\x86\xD8\xAC\xD9\x84\xD9\x8A\xD8\xB2\xD9\x8A)")) : "Language: English (tap for Arabic)");
-    darkBtn.setButtonText (darkMode ? "Dark mode: ON" : "Dark mode: OFF");
-    closeSettingsBtn.setButtonText (arabicUi ? juce::String (juce::CharPointer_UTF8 ("\xD8\xB1\xD8\xAC\xD9\x88\xD8\xB9")) : "Back");
-    aboutTitle.setText (arabicUi ? juce::String (juce::CharPointer_UTF8 ("\xD8\xAD\xD9\x88\xD9\x84")) : "About", juce::dontSendNotification);
+    settingsTitle.setText (arabicUi ? "الإعدادات" : "Settings", juce::dontSendNotification);
+    langTitle.setText (arabicUi ? "اللغة" : "Language", juce::dontSendNotification);
+    langSub.setText (arabicUi ? "لغة الكلام والشات" : "Speech and chat language", juce::dontSendNotification);
+    darkTitle.setText (arabicUi ? "الشكل الغامق" : "Dark mode", juce::dontSendNotification);
+    darkSub.setText (arabicUi ? "أسود وأبيض مريح للعين" : "Easy-on-the-eye black and white", juce::dontSendNotification);
+    soundTitle.setText (arabicUi ? "الصوت" : "Sound", juce::dontSendNotification);
+    soundSub.setText (arabicUi ? "الشات صوتي ولا كتابة" : "Voice chat or typing", juce::dontSendNotification);
+    ytTitle.setText (arabicUi ? "تعلّم من يوتيوب" : "Learn from YouTube", juce::dontSendNotification);
+    ytSub.setText (arabicUi ? "بيشتغل على جهازك بس، من غير ما يبعت حاجة برّه" : "Runs on your device only, sends nothing out", juce::dontSendNotification);
+    sizeTitle.setText (arabicUi ? "حجم نافذة البرنامج" : "Window size", juce::dontSendNotification);
+    sizeSub.setText (arabicUi ? "تكبير واجهة البرنامج فى الـDAW" : "Scale the plugin UI in the DAW", juce::dontSendNotification);
+    aboutTitle.setText (arabicUi ? "حول" : "About", juce::dontSendNotification);
     const auto fg = darkMode ? juce::Colours::white : juce::Colours::black;
     const auto bg = darkMode ? juce::Colour (0xff000000) : juce::Colour (0xffffffff);
     for (auto* c : getChildren())
@@ -331,6 +384,8 @@ void MixElDabbahEditor::applyTheme()
             b->setColour (juce::TextButton::textColourOnId, bg);
         }
     }
+    for (auto* l : { &langSub, &darkSub, &soundSub, &ytSub, &sizeSub })   // subtitles stay muted in both themes
+        l->setColour (juce::Label::textColourId, juce::Colours::grey);
     repaint();
 }
 
@@ -346,14 +401,28 @@ void MixElDabbahEditor::paint (juce::Graphics& g)
     g.fillAll (darkMode ? juce::Colour (0xff000000) : juce::Colour (0xffffffff));
     g.setColour (darkMode ? juce::Colours::white : juce::Colours::black);
     g.setFont (24.0f);
-    g.drawText ("BeatBot", getLocalBounds().removeFromTop (50), juce::Justification::centred);
-    if (settingsOpen && ! aboutBoxBounds.isEmpty())
+    if (settingsOpen)
+        g.drawText ("BeatBot", 20, 10, 200, 36, juce::Justification::centredLeft);   // mockup: logo top-left, gear top-right
+    else
+        g.drawText ("BeatBot", getLocalBounds().removeFromTop (50), juce::Justification::centred);
+    if (settingsOpen)
     {
-        g.setColour (juce::Colour (0xff1c1f25));
-        g.fillRoundedRectangle (aboutBoxBounds.toFloat(), 14.0f);
-        g.setColour (juce::Colour (0xffd4af37).withAlpha (0.65f));
-        g.drawRoundedRectangle (aboutBoxBounds.toFloat(), 14.0f, 2.0f);
-        paintPortraitFrame (g, portraitComp);
+        for (const auto& cb : cardBounds)
+            if (! cb.isEmpty())
+            {
+                g.setColour (juce::Colour (0xff14161a));
+                g.fillRoundedRectangle (cb.toFloat(), 14.0f);
+                g.setColour (juce::Colour (0xff2a2d33));
+                g.drawRoundedRectangle (cb.toFloat().reduced (0.5f), 14.0f, 1.0f);
+            }
+        if (! aboutBoxBounds.isEmpty())
+        {
+            g.setColour (juce::Colour (0xff1c1f25));
+            g.fillRoundedRectangle (aboutBoxBounds.toFloat(), 14.0f);
+            g.setColour (juce::Colour (0xffd4af37).withAlpha (0.65f));
+            g.drawRoundedRectangle (aboutBoxBounds.toFloat(), 14.0f, 2.0f);
+            paintPortraitFrame (g, portraitComp);
+        }
     }
 }
 
@@ -362,22 +431,48 @@ void MixElDabbahEditor::resized()
     settingsBtn.setBounds (getWidth() - 56, 10, 40, 32);
     if (settingsOpen)
     {
-        auto s = getLocalBounds().reduced (60).withTrimmedTop (60);
-        langBtn.setBounds (s.removeFromTop (44)); s.removeFromTop (10);
-        darkBtn.setBounds (s.removeFromTop (44)); s.removeFromTop (20);
-        closeSettingsBtn.setBounds (s.removeFromTop (44));
-        // About box: his portrait + credit, pinned to the bottom as its own framed section
+        auto s = getLocalBounds().reduced (48);
+        s.removeFromTop (56);                                   // header: BeatBot left, gear right
+        settingsTitle.setBounds (s.removeFromTop (40));
+        s.removeFromTop (10);
+        // About box first (pinned to the bottom), cards share what remains
+        auto aboutArea = s.removeFromBottom (320).reduced (0, 4);
+        auto layoutRow = [] (juce::Rectangle<int>& card, juce::Component& ctl, int ctlW,
+                             juce::Label& title, juce::Label& sub)
         {
-            auto aboutArea = s.removeFromBottom (520).reduced (0, 6);
-            aboutBoxBounds = aboutArea;
+            auto row = card.removeFromTop (62);
+            auto inner = row.reduced (18, 6);
+            ctl.setBounds (inner.removeFromLeft (ctlW).withSizeKeepingCentre (ctlW, 36));
+            title.setBounds (inner.removeFromTop (30));
+            sub.setBounds (inner);
+        };
+        cardBounds[0] = s.removeFromTop (140); s.removeFromTop (14);
+        {
+            auto c0 = cardBounds[0];
+            layoutRow (c0, langPill, 150, langTitle, langSub);
+            layoutRow (c0, darkSwitch, 64, darkTitle, darkSub);
+        }
+        cardBounds[1] = s.removeFromTop (140); s.removeFromTop (14);
+        {
+            auto c1 = cardBounds[1];
+            layoutRow (c1, soundPill, 190, soundTitle, soundSub);
+            layoutRow (c1, ytSwitch, 64, ytTitle, ytSub);
+        }
+        cardBounds[2] = s.removeFromTop (78);
+        {
+            auto c2 = cardBounds[2];
+            layoutRow (c2, sizePill, 230, sizeTitle, sizeSub);
+        }
+        aboutBoxBounds = aboutArea;
+        {
             auto inner = aboutArea.reduced (14);
-            aboutTitle.setBounds (inner.removeFromTop (30));
-            const int pw = juce::jmin (inner.getWidth(), 190);
-            const int ph = pw * portraitImage.getHeight() / juce::jmax (1, portraitImage.getWidth());
-            auto prow = inner.removeFromTop (ph + 10);
-            portraitComp.setBounds (prow.withSizeKeepingCentre (pw, ph));
-            creditLabel.setBounds (inner.removeFromTop (34));
-            phoneLabel.setBounds (inner.removeFromTop (30));
+            aboutTitle.setBounds (inner.removeFromTop (26));
+            const int pw = juce::jmin (inner.getWidth(), 140);
+            const int ph = juce::jmin (pw * portraitImage.getHeight() / juce::jmax (1, portraitImage.getWidth()),
+                                       inner.getHeight() - 70);
+            portraitComp.setBounds (inner.removeFromTop (ph + 8).withSizeKeepingCentre (pw, ph));
+            creditLabel.setBounds (inner.removeFromTop (30));
+            phoneLabel.setBounds (inner.removeFromTop (26));
         }
         return;
     }

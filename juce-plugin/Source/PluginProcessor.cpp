@@ -57,6 +57,45 @@ void MixElDabbahProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (!res.empty()) lastAnalysis = res[0].first;
     }
     // pass MIDI through; generated MIDI is exported via drag-out/file
+    // audible reply signal (only when الصوت = صوت + كتابة): a short quiet 880 Hz blip, decaying fast
+    if (chimeLeft.load() > 0)
+    {
+        const int total = juce::jmax (1, (int) (0.18 * capSr));
+        const int n = juce::jmin (buffer.getNumSamples(), chimeLeft.load());
+        for (int i = 0; i < n; ++i)
+        {
+            const int pos = total - chimeLeft.load() + i;
+            const float t = (float) pos / (float) capSr;
+            const float env = std::exp (-t * 18.0f);
+            const float s = 0.12f * env * std::sin (2.0 * juce::MathConstants<double>::pi * 880.0 * t);
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.addSample (ch, i, s);
+        }
+        chimeLeft = chimeLeft.load() - n;
+    }
+}
+
+void MixElDabbahProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    juce::XmlElement xml ("BeatBotSettings");
+    xml.setAttribute ("arabic", uiArabic);
+    xml.setAttribute ("dark", uiDark);
+    xml.setAttribute ("soundVoice", soundVoice);
+    xml.setAttribute ("ytLearn", ytLearn);
+    xml.setAttribute ("uiSize", uiSize);
+    juce::AudioProcessor::copyXmlToMemoryBlock (xml, dest);
+}
+
+void MixElDabbahProcessor::setStateInformation (const void* data, int size)
+{
+    if (auto xml = juce::AudioProcessor::getXmlFromBinary (data, size))
+    {
+        uiArabic = xml->getBoolAttribute ("arabic", true);
+        uiDark = xml->getBoolAttribute ("dark", true);
+        soundVoice = xml->getBoolAttribute ("soundVoice", true);
+        ytLearn = xml->getBoolAttribute ("ytLearn", false);
+        uiSize = xml->getIntAttribute ("uiSize", 1);
+    }
 }
 
 void MixElDabbahProcessor::generate (int maqamIdx, int rootPc, int rhythmIdx, int bars)

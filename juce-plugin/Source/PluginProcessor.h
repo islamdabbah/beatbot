@@ -22,8 +22,13 @@ public:
     void setCurrentProgram (int) override {}
     const juce::String getProgramName (int) override { return {}; }
     void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
+    void getStateInformation (juce::MemoryBlock&) override;   // persists the UI settings in the DAW session
+    void setStateInformation (const void*, int) override;
+
+    // UI settings, persisted by getStateInformation/setStateInformation (editor mirrors these)
+    bool uiArabic = true, uiDark = true, soundVoice = true, ytLearn = false;
+    int uiSize = 1;                     // 0 صغير 1 عادي 2 كبير (editor scales the UI from this)
+    void playChime() { chimeLeft = (int) (0.18 * capSr); }   // audible reply signal when الصوت = صوت + كتابة
 
     // called from editor
     void generate (int maqamIdx, int rootPc, int rhythmIdx, int bars);
@@ -41,6 +46,7 @@ private:
     std::vector<float> capBuf;
     std::atomic<int> capLen { 0 };
     std::atomic<bool> capturing { false };
+    std::atomic<int> chimeLeft { 0 };
     double capSr = 44100.0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MixElDabbahProcessor)
 };
