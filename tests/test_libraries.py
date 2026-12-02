@@ -133,3 +133,16 @@ def test_llm_offline_fallback_is_honest():
         raise OSError("no network")
     out = route("اختبار", lambda t: {"intent": "chat", "reply_ar": "رد احتياطي صادق"}, env={}, http=dead_http)
     assert out["via"] == "keywords" and "احتياطي" in out["reply_ar"]
+
+def test_matchering_reference_mastering():
+    import soundfile as sf, tempfile, os
+    from mixeldabbah.host_render import master_with_reference
+    sr = 44100
+    t = np.arange(2 * sr) / sr
+    d = tempfile.mkdtemp()
+    tgt = os.path.join(d, "t.wav"); ref = os.path.join(d, "r.wav"); out = os.path.join(d, "o.wav")
+    sf.write(tgt, (0.3 * np.sin(2 * np.pi * 110 * t)).astype(np.float32), sr)
+    sf.write(ref, (0.5 * np.sin(2 * np.pi * 110 * t) + 0.3 * np.sin(2 * np.pi * 440 * t)).astype(np.float32), sr)
+    assert master_with_reference(tgt, ref, out)
+    y, _ = sf.read(out)
+    assert len(y) > 0 and np.abs(y).max() <= 1.0

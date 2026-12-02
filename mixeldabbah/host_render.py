@@ -53,3 +53,16 @@ def builtin_master_chain():
     import pedalboard as pb
     return [pb.HighpassFilter(30), pb.Compressor(threshold_db=-14, ratio=2.0, attack_ms=20, release_ms=150),
             pb.Reverb(room_size=0.15, wet_level=0.08, dry_level=0.92), pb.Limiter(threshold_db=-1.0)]
+
+def master_with_reference(target_wav, reference_wav, out_wav):
+    """Reference mastering via Matchering 2.0 (MIT): makes the target's loudness/
+    tone/dynamics follow the reference song - his 'master it like THIS track' flow.
+    Returns True on success; False (caller falls back to builtin chain) if
+    matchering is unavailable or the files fail."""
+    try:
+        import matchering as mg
+        mg.process(target_wav, reference_wav, [mg.pcm24(out_wav)])
+        import os
+        return os.path.isfile(out_wav) and os.path.getsize(out_wav) > 1000
+    except Exception:
+        return False
