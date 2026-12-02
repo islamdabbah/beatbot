@@ -143,6 +143,17 @@ def test_matchering_reference_mastering():
     tgt = os.path.join(d, "t.wav"); ref = os.path.join(d, "r.wav"); out = os.path.join(d, "o.wav")
     sf.write(tgt, (0.3 * np.sin(2 * np.pi * 110 * t)).astype(np.float32), sr)
     sf.write(ref, (0.5 * np.sin(2 * np.pi * 110 * t) + 0.3 * np.sin(2 * np.pi * 440 * t)).astype(np.float32), sr)
-    assert master_with_reference(tgt, ref, out)
+    ok = master_with_reference(tgt, ref, out)
+    if not ok:
+        # surface the real exception on CI instead of the swallowed False
+        import sys, traceback
+        import scipy.ndimage as _nd
+        sys.modules.setdefault("scipy.ndimage.filters", _nd)
+        import matchering as mg
+        try:
+            mg.process(tgt, ref, [mg.pcm24(out)])
+        except Exception:
+            traceback.print_exc()
+    assert ok, "matchering mastering failed"
     y, _ = sf.read(out)
     assert len(y) > 0 and np.abs(y).max() <= 1.0
