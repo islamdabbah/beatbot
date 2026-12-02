@@ -146,9 +146,9 @@ def test_matchering_reference_mastering():
     ok = master_with_reference(tgt, ref, out)
     if not ok:
         # surface the real exception on CI instead of the swallowed False
-        import sys, traceback
-        import scipy.ndimage as _nd
-        sys.modules.setdefault("scipy.ndimage.filters", _nd)
+        import traceback
+        from mixeldabbah.host_render import _ensure_matchering_importable
+        _ensure_matchering_importable()
         import matchering as mg
         try:
             mg.process(tgt, ref, [mg.pcm24(out)])

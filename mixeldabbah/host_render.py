@@ -54,17 +54,40 @@ def builtin_master_chain():
     return [pb.HighpassFilter(30), pb.Compressor(threshold_db=-14, ratio=2.0, attack_ms=20, release_ms=150),
             pb.Reverb(room_size=0.15, wet_level=0.08, dry_level=0.92), pb.Limiter(threshold_db=-1.0)]
 
+def _ensure_matchering_importable():
+    """matchering<=2.0.6 is unmaintained: it does
+    `from scipy.ndimage.filters import ...` (submodule removed in modern scipy) and
+    `from resampy import resample` (breaks on some Windows installs where resampy's
+    numba-backed core fails to load, leaving the package without the name).
+    Alias scipy.ndimage.filters, and if resampy lacks `resample`, substitute a
+    scipy polyphase resampler with the same call shape - matchering only needs
+    resample(x, sr_orig, sr_new, axis=..)."""
+    import sys
+    import scipy.ndimage as _nd
+    sys.modules.setdefault("scipy.ndimage.filters", _nd)
+    try:
+        import resampy
+        if hasattr(resampy, 'resample'):
+            return
+    except Exception:
+        pass
+    import math, types
+    import numpy as _np
+    from scipy.signal import resample_poly
+    m = types.ModuleType('resampy')
+    def resample(x, sr_orig, sr_new, axis=-1, **kw):
+        g = math.gcd(int(sr_orig), int(sr_new))
+        return resample_poly(_np.asarray(x), int(sr_new) // g, int(sr_orig) // g, axis=axis)
+    m.resample = resample
+    sys.modules['resampy'] = m
+
 def master_with_reference(target_wav, reference_wav, out_wav):
     """Reference mastering via Matchering 2.0 (MIT): makes the target's loudness/
     tone/dynamics follow the reference song - his 'master it like THIS track' flow.
     Returns True on success; False (caller falls back to builtin chain) if
     matchering is unavailable or the files fail."""
     try:
-        import sys
-        import scipy.ndimage as _nd
-        # matchering<=2.0.6 does "from scipy.ndimage.filters import ..." - that
-        # submodule was removed in modern scipy; alias it so the import resolves.
-        sys.modules.setdefault("scipy.ndimage.filters", _nd)
+        _ensure_matchering_importable()
         import matchering as mg
         mg.process(target_wav, reference_wav, [mg.pcm24(out_wav)])
         import os
