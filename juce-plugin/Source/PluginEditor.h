@@ -48,7 +48,8 @@ private:
     static juce::String greetingText();
     static juce::String phoneText();
    #if JUCE_WEB_BROWSER
-    std::unique_ptr<juce::WebBrowserComponent> ytPanel;   // only when built with a web view (Windows WebView2: NOT verified)
+    std::unique_ptr<juce::WebBrowserComponent> ytPanel;
+    void ensureYtPanel();   // only when built with a web view (Windows WebView2: NOT verified)
    #endif
     void refSend (const juce::String& text, bool asQuery);
     void showRefReply (const juce::var&);

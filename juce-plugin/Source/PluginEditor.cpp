@@ -89,17 +89,9 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
     refLabel.setJustificationType (juce::Justification::centredRight);
     for (auto* comp : std::initializer_list<juce::Component*> { &refIn, &refBtn, &yesBtn, &noBtn, &openYtBtn, &refLabel })
         addAndMakeVisible (comp);
-   #if JUCE_WEB_BROWSER
-    {
-        using WB = juce::WebBrowserComponent;
-        auto data = juce::File::getSpecialLocation (juce::File::commonApplicationDataDirectory).getChildFile ("BeatBot").getChildFile ("webview");
-        data.createDirectory();
-        ytPanel = std::make_unique<WB> (WB::Options{}
-                                            .withBackend (WB::Options::Backend::webview2)
-                                            .withWinWebView2Options (WB::Options::WinWebView2{}.withUserDataFolder (data)));
-    }
-    addAndMakeVisible (*ytPanel);
-   #endif
+    // WebView2 panel is created lazily (ensureYtPanel) the first time a reference
+    // video is played: editor open stays fast, and headless hosts (pluginval CI)
+    // never spin up a browser control they can't display.
     for (auto* b : { &settingsBtn, &langBtn, &darkBtn, &closeSettingsBtn })
         addChildComponent (*b);
     settingsBtn.setVisible (true);
@@ -201,6 +193,7 @@ void MixElDabbahEditor::showRefReply (const juce::var& r)
         refPlay = r["play"];
         refLabel.setText (refPlay["title"].toString(), juce::dontSendNotification);
        #if JUCE_WEB_BROWSER
+        ensureYtPanel();
         if (ytPanel != nullptr && refPlay["url"].toString().isNotEmpty()) ytPanel->goToURL (refPlay["url"].toString());   // watch page, not /embed (embed can refuse without a referrer)
        #endif
     }
@@ -407,4 +400,20 @@ void MixElDabbahEditor::resized()
     chatIn.setBounds (bottom);
     r.removeFromBottom (8);
     chatLog.setBounds (r);
+}
+
+void MixElDabbahEditor::ensureYtPanel()
+{
+   #if JUCE_WEB_BROWSER
+    if (ytPanel == nullptr)
+    {
+        using WB = juce::WebBrowserComponent;
+        auto data = juce::File::getSpecialLocation (juce::File::commonApplicationDataDirectory).getChildFile ("BeatBot").getChildFile ("webview");
+        data.createDirectory();
+        ytPanel = std::make_unique<WB> (WB::Options{}
+                                            .withBackend (WB::Options::Backend::webview2)
+                                            .withWinWebView2Options (WB::Options::WinWebView2{}.withUserDataFolder (data)));
+        addAndMakeVisible (*ytPanel);
+    }
+   #endif
 }
