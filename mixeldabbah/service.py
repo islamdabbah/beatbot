@@ -69,6 +69,35 @@ def handle(req):
         from . import executor
         return executor.run(req.get("mode"), req.get("content", "music"), req.get("audio"), req["out"],
                             proposal=req.get("proposal"), plugin_dirs=req.get("dirs"), preset_dirs=req.get("preset_dirs") or ())
+    if cmd == "flow_deliver":
+        # Post-gate continuation of the confirmed screen flow: he confirmed the detected
+        # maqam/root on the gate screen (that tap IS the maqam gate), so generate on those
+        # values and run the adaptive repair-first stageflow (pipeline.deliver ->
+        # stageflow.run_adaptive) through arrangement/mix/master. Returns per-track Arabic
+        # summaries for the tracks screen. style: from the request once the needs screen
+        # feeds one; default mahragan (his main genre) until then - documented default,
+        # not a silent musical choice by the bot. Engine path is test-covered; the C++
+        # caller is not (no Windows UI test).
+        from . import pipeline as PL, instrument_match as IM, maqam as MQ
+        from .midi_engine import full_song_any
+        mq, rt = req.get("maqam"), req.get("root")
+        if not mq or not rt or mq not in MQ.MAQAMAT or rt not in MQ.NOTE_NAMES:
+            return {"ok": False, "error": "maqam/root missing or unknown",
+                    "reply_ar": "المقام والدرجة لازم يكونوا متأكدين قبل ما أبني التوزيع — ارجع خطوة وسمع تاني."}
+        style = req.get("style") or "mahragan"
+        parts, bpm, _ = full_song_any(mq, rt, style, seed=req.get("seed", 7))
+        plugs = IM.scan_plugins(req.get("dirs"), probe=True)
+        man = PL.deliver(parts, req.get("bpm") or bpm, mq, rt, style, plugs, req["out"],
+                         preset_dirs=req.get("preset_dirs") or (),
+                         vocal_audio=req.get("vocal"), emit=_EMIT)
+        ar = {"bass": "باص", "bass_808": "باص 808", "chords": "أورج", "lead": "ليد",
+              "rhythm": "إيقاع", "perc": "بيركشن", "perc_kit": "درامز", "perc_riq": "رق",
+              "perc_drum": "طبل", "hihat": "هايهات", "daff": "دف",
+              "qanun": "قانون", "strings": "وتريات", "harmony": "هارموني",
+              "pad": "باد", "accordion": "أكورديون", "stab": "ستاب"}
+        tracks = [{"part": t["part"], "name": t["name"],
+                   "name_ar": ar.get(t["part"], t["part"])} for t in man["layout"]]
+        return {"ok": True, "manifest": man, "tracks": tracks}
     if cmd == "flow":
         from . import arrangement_flow as AF
         reply, st, action = AF.step(req.get("text", ""), req.get("state"), os.path.join(req["out"], "options"),

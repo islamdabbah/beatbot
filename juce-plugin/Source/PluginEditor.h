@@ -138,6 +138,7 @@ private:
     juce::var refResults;                               // YouTube search results for the 3x2 grid
     juce::StringArray planLines, trackLines;
     juce::String detectedMaqam, detectedRoot;
+    juce::String progressTitle, progressSub, tracksStatus;   // screen 6 header + screen 8 error line
     juce::File pickedReference, pickedInput;
     juce::Array<juce::Rectangle<int>> hitRects;
     juce::Array<std::function<void()>> hitActions;
@@ -148,6 +149,7 @@ private:
     void pickReferenceFile();
     void pickInputFile();
     void startRun();
+    void runArrangement();   // screen 7 confirm -> flow_deliver -> fill tracks -> screen 8
     void ytPickerSearch();   // screen 4: yt_search cmd fills the 3x2 grid (embed preview only)
     void applyTheme();
     void showSettings (bool);

@@ -675,6 +675,8 @@ void MixElDabbahEditor::ytPickerSearch()
 
 void MixElDabbahEditor::startRun()
 {
+    progressTitle = "بيسمع صوتك…";
+    progressSub = "التحليل بيحدد المقام والدرجة، وبعدها الإصلاح بيمشي لحد ما الصوت ينضف";
     showScreen (6);   // analysis + repair progress
     juce::File f = pickedInput.existsAsFile() ? pickedInput : selectedAudio;
     if (! f.existsAsFile())   // "من الـDAW": the capture file written by the processor (untested path)
@@ -692,6 +694,38 @@ void MixElDabbahEditor::startRun()
         }
         else { detectedMaqam = "مش متأكد"; detectedRoot = ""; }
         showScreen (7);   // his maqam/autotune confirm gate (repair already ran engine-side)
+    });
+}
+
+void MixElDabbahEditor::runArrangement()
+{
+    // screen 7 confirm = his maqam gate tap: build the arrangement on the CONFIRMED
+    // maqam/root via the adaptive stageflow (engine cmd flow_deliver, test-covered;
+    // THIS UI wiring is untested - no Windows UI test).
+    progressTitle = "بيبني التوزيع…";
+    progressSub = "المحرك بيرتب المراحل وبيراجع شغله لحد ما التراكت تجهز";
+    planLines.clear();
+    tracksStatus = "";
+    showScreen (6);
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("cmd", "flow_deliver");
+    o->setProperty ("maqam", detectedMaqam);
+    o->setProperty ("root", detectedRoot);
+    juce::File f = pickedInput.existsAsFile() ? pickedInput : selectedAudio;
+    if (f.existsAsFile()) o->setProperty ("vocal", f.getFullPathName());
+    o->setProperty ("out", juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("beatbot_deliver").getFullPathName());
+    proc.sidecar->send (juce::var (o), [this] (const juce::var& r)
+    {
+        trackLines.clear();
+        if (static_cast<bool> (r.getProperty ("ok", false)))
+        {
+            if (auto* arr = r["tracks"].getArray())
+                for (auto& t : *arr)
+                    trackLines.add (t["name_ar"].toString());
+        }
+        else
+            tracksStatus = r.getProperty ("reply_ar", juce::var ("حصلت مشكلة والتوزيع ما اتبنيش — جرّب تاني أو افتح الشات")).toString();
+        showScreen (8);
     });
 }
 
@@ -840,8 +874,8 @@ void MixElDabbahEditor::paintScreens (juce::Graphics& g)
             const int rh = 180;
             g.drawImage (robotImage, getLocalBounds().withSizeKeepingCentre (rh * robotImage.getWidth() / juce::jmax (1, robotImage.getHeight()), rh).withY (110).toFloat());
         }
-        arText ("بيسمع صوتك…", area.removeFromTop (300).removeFromBottom (40), 24.0f, fg, 1);
-        arText ("التحليل بيحدد المقام والدرجة، وبعدها الإصلاح بيمشي لحد ما الصوت ينضف", area.removeFromTop (26), 14.0f, grey, 1);
+        arText (progressTitle.isNotEmpty() ? progressTitle : "بيسمع صوتك…", area.removeFromTop (300).removeFromBottom (40), 24.0f, fg, 1);
+        arText (progressSub.isNotEmpty() ? progressSub : "التحليل بيحدد المقام والدرجة، وبعدها الإصلاح بيمشي لحد ما الصوت ينضف", area.removeFromTop (26), 14.0f, grey, 1);
         int step = 1;
         arText (juce::String (step++) + ". قراءة الملف وتحديد النوع", area.removeFromTop (26), 15.0f, grey, 1);
         arText (juce::String (step++) + ". تحديد المقام والدرجة والسرعة", area.removeFromTop (26), 15.0f, grey, 1);
@@ -860,7 +894,7 @@ void MixElDabbahEditor::paintScreens (juce::Graphics& g)
                 area.removeFromTop (70), 40.0f, fg, 1);
         arText ("راجع المقام قبل ما أكمّل — لو مش مظبوط ارجع وغيّر المصدر", area.removeFromTop (30), 14.0f, grey, 1);
         bigButton ("تمام، كمّل", area.withSizeKeepingCentre (260, 52).translated (0, 40),
-                   [this] { showScreen (8); });
+                   [this] { runArrangement(); });
         backZone (5);
         return;
     }
@@ -869,7 +903,8 @@ void MixElDabbahEditor::paintScreens (juce::Graphics& g)
     {
         arText ("التراكت · اضغط يعدّل عشان تتكلم على تراك", area.removeFromTop (36), 16.0f, grey, 1);
         if (trackLines.isEmpty())
-            arText ("لسه مفيش تراكت جاهزة — التوزيع بيتبني بعد ما تكمّل التشغيل", area.removeFromTop (60), 15.0f, grey, 2);
+            arText (tracksStatus.isNotEmpty() ? tracksStatus : "لسه مفيش تراكت جاهزة — التوزيع بيتبني بعد ما تكمّل التشغيل",
+                    area.removeFromTop (60), 15.0f, grey, 2);
         for (auto& t : trackLines)
         {
             auto rowR = area.removeFromTop (52).reduced (0, 4);
