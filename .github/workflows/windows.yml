@@ -34,7 +34,7 @@ jobs:
       - name: Python engine tests on Windows (full suite + per-library tests)
         shell: pwsh
         run: |
-          py -3 -m pip install pytest numpy scipy mido librosa soundfile pedalboard pillow arabic-reshaper python-bidi opencv-python-headless "basic-pitch[onnx]" onnxruntime demucs
+          py -3 -m pip install pytest numpy scipy mido librosa soundfile pedalboard pillow arabic-reshaper python-bidi opencv-python-headless pyloudnorm "basic-pitch[onnx]" onnxruntime demucs
           py -3 -m pytest tests/test_libraries.py -q
           if ($LASTEXITCODE -ne 0) { throw "per-library tests failed" }
           Get-ChildItem tests/test_*.py | Where-Object { $_.Name -ne 'test_libraries.py' } | ForEach-Object {
@@ -67,7 +67,7 @@ jobs:
           $pth = Get-ChildItem installer/payload/python -Filter "python*._pth" | Select-Object -First 1
           (Get-Content $pth.FullName) -replace '^#import site','import site' | Set-Content $pth.FullName
           Add-Content $pth.FullName "Lib\site-packages"
-          python -m pip install --target installer/payload/python/Lib/site-packages --extra-index-url https://download.pytorch.org/whl/cpu torch numpy scipy mido librosa soundfile pretty_midi pedalboard pyloudnorm demucs basic-pitch
+          python -m pip install --target installer/payload/python/Lib/site-packages --extra-index-url https://download.pytorch.org/whl/cpu torch numpy scipy mido librosa soundfile pedalboard pyloudnorm demucs "basic-pitch[onnx]" onnxruntime
           Copy-Item -Recurse -Force mixeldabbah installer/payload/python/Lib/site-packages/mixeldabbah
           # bundle Demucs weights (no download on his PC) and the VC++ runtime
           $env:TORCH_HOME = "$PWD/installer/payload/models"
@@ -80,6 +80,16 @@ jobs:
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer/mixeldabbah_installer.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+      - name: Smoke test the installer (silent install + verify payload)
+        shell: pwsh
+        run: |
+          Start-Process -FilePath installer/Output/BeatBot-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $missing = @()
+          foreach ($f in @("$env:ProgramData\BeatBot\vst3\BeatBot.vst3", "$env:ProgramData\BeatBot\python\python.exe", "$env:ProgramData\BeatBot\python\Lib\site-packages\mixeldabbah\__init__.py", "$env:ProgramData\BeatBot\models\htdemucs_6s")) {
+            if (-not (Test-Path $f)) { $missing += $f }
+          }
+          if ($missing) { throw "installer smoke test FAILED, missing: $missing" }
+          echo "installer smoke test PASSED"
       - uses: actions/upload-artifact@v4
         with:
           name: BeatBot-Setup
