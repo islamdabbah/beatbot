@@ -15,6 +15,7 @@ HONEST STATUS (see docs):
 """
 import os
 import subprocess
+import sys
 import tempfile
 import numpy as np
 
@@ -43,12 +44,14 @@ def demucs_available():
         return False
 
 def separate_stems(path, outdir, model="htdemucs_6s", segment=None):
-    """Run Demucs. Returns {stem: wav_path}. Needs ~2-3 GB RAM + model download
-    (~55 MB) on first run. Raises RuntimeError with a clear reason on failure."""
+    """Run Demucs. Returns {stem: wav_path}. Needs ~2-3 GB RAM. Weights are bundled
+    in the installer (HF cache under <root>/models); a dev checkout downloads them
+    once on first run. Raises RuntimeError with a clear reason on failure."""
     if not demucs_available():
         raise RuntimeError("demucs not installed (pip install demucs)")
     os.makedirs(outdir, exist_ok=True)
-    cmd = ["python3", "-m", "demucs", "-n", model, "-o", outdir, "--device", "cpu"]
+    # sys.executable, not "python3": on his machine the only python is the bundled payload one
+    cmd = [sys.executable, "-m", "demucs", "-n", model, "-o", outdir, "--device", "cpu"]
     if segment:
         cmd += ["--segment", str(segment)]
     cmd.append(path)

@@ -81,7 +81,10 @@ jobs:
           python -m pip install --target installer/payload/python/Lib/site-packages --extra-index-url https://download.pytorch.org/whl/cpu torch "setuptools<81" numpy scipy mido librosa soundfile pedalboard pyloudnorm matchering demucs onnxruntime pretty-midi "resampy<0.4.3" mir-eval yt-dlp
           python -m pip install --target installer/payload/python/Lib/site-packages --no-deps basic-pitch
           Copy-Item -Recurse -Force mixeldabbah installer/payload/python/Lib/site-packages/mixeldabbah
-          # bundle Demucs weights (no download on his PC) and the VC++ runtime
+          # bundle Demucs weights (no download on his PC) and the VC++ runtime.
+          # demucs 4.1 loads named models from the HuggingFace hub (adefossez/HTDemucs-6s,
+          # safetensors cached under HF_HOME); TORCH_HOME only covers the legacy fallback.
+          $env:HF_HOME = "$PWD/installer/payload/models"
           $env:TORCH_HOME = "$PWD/installer/payload/models"
           # deps were installed with --target, so the runner python cannot see them
           # unless the payload site-packages is on PYTHONPATH (CI failure 5bb7801)
@@ -103,14 +106,17 @@ jobs:
           foreach ($f in @("$env:ProgramData\BeatBot\vst3\BeatBot.vst3", "$env:ProgramData\BeatBot\python\python.exe", "$env:ProgramData\BeatBot\python\Lib\site-packages\mixeldabbah\__init__.py")) {
             if (-not (Test-Path $f)) { $missing += $f }
           }
-          # torch.hub caches weights as models\hub\checkpoints\htdemucs_6s-<hash>.th,
-          # NOT models\htdemucs_6s\ - search recursively, layout-tolerant
-          if (-not (Get-ChildItem -Recurse "$env:ProgramData\BeatBot\models" -Filter "*htdemucs_6s*.th" -ErrorAction SilentlyContinue)) { $missing += "demucs htdemucs_6s weights under models\" }
+          # demucs 4.1 HF cache: models\hub\models--adefossez--HTDemucs-6s\...\*.safetensors
+          if (-not (Get-ChildItem -Recurse "$env:ProgramData\BeatBot\models" -Filter "*.safetensors" -ErrorAction SilentlyContinue)) { $missing += "demucs htdemucs_6s weights (safetensors) under models\" }
           if ($missing) { throw "installer smoke test FAILED, missing: $missing" }
-          # end-to-end: the SHIPPED python + SHIPPED site-packages must import the engine
-          # and load the SHIPPED weights offline (mixeldabbah/__init__.py sets TORCH_HOME)
+          # end-to-end, OFFLINE: the SHIPPED python + SHIPPED site-packages must load the
+          # SHIPPED weights with no network (mixeldabbah/__init__.py sets HF_HOME/TORCH_HOME).
+          # HF_HUB_OFFLINE=1 proves the bundled cache suffices; the safetensors check above
+          # catches a missing bundle even if a legacy-download fallback would mask it here.
+          $env:HF_HUB_OFFLINE = "1"
           & "$env:ProgramData\BeatBot\python\python.exe" -c "import mixeldabbah; from demucs.pretrained import get_model; get_model('htdemucs_6s'); print('payload python loads demucs model OK')"
-          if ($LASTEXITCODE -ne 0) { throw "payload python cannot load the bundled demucs model" }
+          if ($LASTEXITCODE -ne 0) { throw "payload python cannot load the bundled demucs model offline" }
+          Remove-Item Env:HF_HUB_OFFLINE
           echo "installer smoke test PASSED"
       - uses: actions/upload-artifact@v4
         with:
