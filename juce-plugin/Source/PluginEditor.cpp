@@ -347,7 +347,14 @@ void MixElDabbahEditor::paint (juce::Graphics& g)
     g.setColour (darkMode ? juce::Colours::white : juce::Colours::black);
     g.setFont (24.0f);
     g.drawText ("BeatBot", getLocalBounds().removeFromTop (50), juce::Justification::centred);
-    if (settingsOpen) paintPortraitFrame (g, portraitComp);
+    if (settingsOpen && ! aboutBoxBounds.isEmpty())
+    {
+        g.setColour (juce::Colour (0xff1c1f25));
+        g.fillRoundedRectangle (aboutBoxBounds.toFloat(), 14.0f);
+        g.setColour (juce::Colour (0xffd4af37).withAlpha (0.65f));
+        g.drawRoundedRectangle (aboutBoxBounds.toFloat(), 14.0f, 2.0f);
+        paintPortraitFrame (g, portraitComp);
+    }
 }
 
 void MixElDabbahEditor::resized()
@@ -357,17 +364,21 @@ void MixElDabbahEditor::resized()
     {
         auto s = getLocalBounds().reduced (60).withTrimmedTop (60);
         langBtn.setBounds (s.removeFromTop (44)); s.removeFromTop (10);
-        darkBtn.setBounds (s.removeFromTop (44)); s.removeFromTop (30);
-        {
-            const int pw = juce::jmin (s.getWidth(), 240);
-            const int ph = pw * portraitImage.getHeight() / juce::jmax (1, portraitImage.getWidth());
-            auto prow = s.removeFromTop (ph + 14);
-            portraitComp.setBounds (prow.withSizeKeepingCentre (pw, ph));
-        }
-        aboutTitle.setBounds (s.removeFromTop (30));
-        creditLabel.setBounds (s.removeFromTop (34));
-        phoneLabel.setBounds (s.removeFromTop (30)); s.removeFromTop (20);
+        darkBtn.setBounds (s.removeFromTop (44)); s.removeFromTop (20);
         closeSettingsBtn.setBounds (s.removeFromTop (44));
+        // About box: his portrait + credit, pinned to the bottom as its own framed section
+        {
+            auto aboutArea = s.removeFromBottom (520).reduced (0, 6);
+            aboutBoxBounds = aboutArea;
+            auto inner = aboutArea.reduced (14);
+            aboutTitle.setBounds (inner.removeFromTop (30));
+            const int pw = juce::jmin (inner.getWidth(), 190);
+            const int ph = pw * portraitImage.getHeight() / juce::jmax (1, portraitImage.getWidth());
+            auto prow = inner.removeFromTop (ph + 10);
+            portraitComp.setBounds (prow.withSizeKeepingCentre (pw, ph));
+            creditLabel.setBounds (inner.removeFromTop (34));
+            phoneLabel.setBounds (inner.removeFromTop (30));
+        }
         return;
     }
     auto r = getLocalBounds().reduced (20);

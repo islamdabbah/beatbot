@@ -43,6 +43,7 @@ private:
     juce::Label aboutTitle, creditLabel, phoneLabel;
     juce::Image portraitImage;
     juce::ImageComponent portraitComp;   // his approved portrait, settings/About page
+    juce::Rectangle<int> aboutBoxBounds; // the framed About box pinned to the settings page bottom
     bool darkMode = true, arabicUi = true, settingsOpen = false;
     void applyTheme();
     void showSettings (bool);
