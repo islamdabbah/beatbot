@@ -11,7 +11,7 @@ def check(name, cond):
     else: failed += 1; print("FAIL:", name)
 
 check("29+ styles defined", len(STYLE_LIST) >= 29)
-check("3 families", set(FAMILIES) == {"oriental", "western", "electronic"})
+check("4 families", set(FAMILIES) == {"oriental", "western", "electronic", "fusion"})  # negm_layered added the fusion family
 for sid, st in STYLE_MAP.items():
     try:
         parts, bpm, struct = full_song_any('hijaz' if st.family=='oriental' else 'dorian', 'D', sid)
