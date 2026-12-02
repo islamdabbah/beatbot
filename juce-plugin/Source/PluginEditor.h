@@ -126,6 +126,29 @@ private:
     juce::ImageComponent portraitComp;   // his approved portrait, settings/About page
     juce::Rectangle<int> aboutBoxBounds; // the framed About box pinned to the settings page bottom
     bool darkMode = true, arabicUi = true, settingsOpen = false;
+    // confirmed screen graph (his voice 8:33-8:35, repair-first 8:58-8:59): home -> choice ->
+    // [A chat | B needs -> reference source (YouTube picker exactly as his mockup | OS file | none)
+    // -> input source (DAW | "عندي أغنية على الجهاز") -> analysis+repair progress ->
+    // detected maqam confirm -> plan runs -> tracks list -> chat]. Screens 1-8 are paint-drawn
+    // with hit zones.
+    int screen = 0;   // 0 home, 1 choice, 2 needs, 3 ref source, 4 yt picker, 5 input source,
+                      // 6 progress (analysis + repair steps), 7 detected, 8 tracks, 9 chat
+    bool needSel[4] = { false, false, false, false };   // ميكس، ماستر، توزيع، هندسة صوت
+    int ytSelected = -1;
+    juce::var refResults;                               // YouTube search results for the 3x2 grid
+    juce::StringArray planLines, trackLines;
+    juce::String detectedMaqam, detectedRoot;
+    juce::File pickedReference, pickedInput;
+    juce::Array<juce::Rectangle<int>> hitRects;
+    juce::Array<std::function<void()>> hitActions;
+    void showScreen (int);
+    void paintScreens (juce::Graphics&);
+    void mouseUp (const juce::MouseEvent&) override;
+    void computePlan();
+    void pickReferenceFile();
+    void pickInputFile();
+    void startRun();
+    void ytPickerSearch();   // screen 4: yt_search cmd fills the 3x2 grid (embed preview only)
     void applyTheme();
     void showSettings (bool);
     void updateRefEnabled();   // تعلّم من يوتيوب toggle gates the YouTube reference controls

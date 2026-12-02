@@ -4,6 +4,11 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # the engine speaks Egyptian Arabic: force UTF-8 stdio so tests/prints don't
+      # die on the Windows cp1252 console (UnicodeEncodeError in test_chat_revise)
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
     steps:
       - uses: actions/checkout@v4
       - name: Get JUCE 8.0.6 (same version the Linux syntax checks used)

@@ -81,7 +81,7 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
         else addChat ("BeatBot", "مسمعتش صوت كفاية (أقل من ثانية). شغّل التراك في الـDAW وجرب تاني.");
     };
     addAndMakeVisible (listenBtn);
-    refBtn.onClick = [this] { refIn.onReturnKey(); };
+    refBtn.onClick = [this] { if (screen == 4) { ytPickerSearch(); return; } refIn.onReturnKey(); };
     yesBtn.onClick = [this] { refSend ("أيوه", false); };
     noBtn.onClick  = [this] { refSend ("لا", false); };
     openYtBtn.onClick = [this] { if (refPlay.isObject() && refPlay["url"].toString().isNotEmpty()) juce::URL (refPlay["url"].toString()).launchInDefaultBrowser(); };
@@ -136,7 +136,7 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
         c->setInterceptsMouseClicks (false, false);
     }
     homeLayer.setInterceptsMouseClicks (true, false);
-    homeLayer.onClick = [this] { showHome (false); };
+    homeLayer.onClick = [this] { showScreen (1); };   // home -> choice (confirmed graph)
     homeTitle.setJustificationType (juce::Justification::centred);
     homeTitle.setFont (juce::Font (34.0f, juce::Font::bold));
     homeDesc.setJustificationType (juce::Justification::centred);
@@ -365,8 +365,10 @@ void MixElDabbahEditor::updateVisibility()
             c->setVisible (settingsOpen);
         else if (c->getProperties().getWithDefault ("homeComp", false))
             c->setVisible (homeOpen && ! settingsOpen);
+        else if (c == &refIn || c == &refBtn)
+            c->setVisible (! settingsOpen && ! homeOpen && (screen == 4 || screen == 9));
         else
-            c->setVisible (! settingsOpen && ! homeOpen && c->getProperties().getWithDefault ("hiddenByMode", true));
+            c->setVisible (! settingsOpen && ! homeOpen && screen == 9 && c->getProperties().getWithDefault ("hiddenByMode", true));
     }
 }
 
@@ -463,6 +465,8 @@ void MixElDabbahEditor::paint (juce::Graphics& g)
             paintPortraitFrame (g, portraitComp);
         }
     }
+    if (! settingsOpen && ! homeOpen && screen >= 1 && screen <= 8)
+        paintScreens (g);   // confirmed screen flow, paint-drawn with hit zones
 }
 
 void MixElDabbahEditor::resized()
@@ -597,3 +601,295 @@ void MixElDabbahEditor::ensureYtPanel()
     }
 }
 #endif
+
+// ================= confirmed screen flow (screens 1-8, paint-drawn + hit zones) =================
+// Layout follows his approved mockups/renders. Arabic is drawn with drawFittedText; the OS text
+// layout (DirectWrite on Windows) handles shaping and RTL. VISUAL LAYOUT IS UNTESTED until the
+// Windows build renders it; the navigation logic mirrors the tested engine flow.
+
+void MixElDabbahEditor::showScreen (int s)
+{
+    screen = juce::jlimit (0, 9, s);
+    homeOpen = (screen == 0);
+    updateVisibility();
+    resized();
+    repaint();
+}
+
+void MixElDabbahEditor::mouseUp (const juce::MouseEvent& e)
+{
+    juce::AudioProcessorEditor::mouseUp (e);
+    if (settingsOpen || homeOpen || screen < 1 || screen > 8) return;
+    for (int i = hitRects.size() - 1; i >= 0; --i)
+        if (hitRects[i].contains (e.getPosition()) && hitActions[i] != nullptr)
+        { hitActions[i](); return; }
+}
+
+void MixElDabbahEditor::computePlan()
+{
+    // display lines only; the engine's adaptive planner owns the real plan (stageflow, tested)
+    planLines.clear();
+    if (needSel[3]) planLines.add ("هندسة صوت: تنضيف + إصلاح كليبينج + تصحيح النغمات النشاز");
+    if (needSel[2]) planLines.add ("توزيع: بناء التراكت على المقام");
+    if (needSel[0]) planLines.add ("ميكس");
+    if (needSel[1]) planLines.add ("ماستر");
+    if (planLines.isEmpty()) planLines.add ("هسألك في الشات ونظبطها واحدة واحدة");
+}
+
+void MixElDabbahEditor::pickReferenceFile()
+{
+    chooser = std::make_unique<juce::FileChooser> ("اختار الأغنية المرجعية", juce::File{}, "*.wav;*.mp3;*.flac;*.m4a");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              if (fc.getResult().existsAsFile()) pickedReference = fc.getResult();
+                              showScreen (5);
+                          });
+}
+
+void MixElDabbahEditor::pickInputFile()
+{
+    chooser = std::make_unique<juce::FileChooser> ("اختار الأغنية من الجهاز", juce::File{}, "*.wav;*.mp3;*.flac;*.m4a");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              if (fc.getResult().existsAsFile())
+                              { pickedInput = fc.getResult(); selectedAudio = pickedInput; startRun(); }
+                          });
+}
+
+void MixElDabbahEditor::ytPickerSearch()
+{
+    const auto q = refIn.getText().trim();
+    if (q.isEmpty()) return;
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("cmd", "yt_search");
+    o->setProperty ("query", q);
+    o->setProperty ("n", 6);
+    proc.sidecar->send (juce::var (o), [this] (const juce::var& r)
+    {
+        if (static_cast<bool> (r.getProperty ("ok", false)))
+        { refResults = r["results"]; ytSelected = -1; repaint(); }
+    });
+}
+
+void MixElDabbahEditor::startRun()
+{
+    showScreen (6);   // analysis + repair progress
+    juce::File f = pickedInput.existsAsFile() ? pickedInput : selectedAudio;
+    if (! f.existsAsFile())   // "من الـDAW": the capture file written by the processor (untested path)
+        f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("beatbot_capture.wav");
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("cmd", "listen");
+    o->setProperty ("audio", f.getFullPathName());
+    o->setProperty ("out", juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("beatbot_listen").getFullPathName());
+    proc.sidecar->send (juce::var (o), [this] (const juce::var& r)
+    {
+        if (static_cast<bool> (r.getProperty ("ok", false)) && r.hasProperty ("report"))
+        {
+            detectedMaqam = r["report"]["maqam"].toString();
+            detectedRoot  = r["report"]["root"].toString();
+        }
+        else { detectedMaqam = "مش متأكد"; detectedRoot = ""; }
+        showScreen (7);   // his maqam/autotune confirm gate (repair already ran engine-side)
+    });
+}
+
+void MixElDabbahEditor::paintScreens (juce::Graphics& g)
+{
+    hitRects.clear();
+    hitActions.clear();
+    const auto fg    = darkMode ? juce::Colours::white : juce::Colours::black;
+    const auto grey  = juce::Colour (0xff808080);
+    const auto cardBg    = juce::Colour (0xff141517);
+    const auto cardEdge  = juce::Colour (0xff2c2e31);
+    auto zone = [this] (juce::Rectangle<int> r, std::function<void()> fn) { hitRects.add (r); hitActions.add (std::move (fn)); };
+    auto card = [&] (juce::Rectangle<int> r, bool on)
+    {
+        g.setColour (on ? juce::Colours::white : cardBg);
+        g.fillRoundedRectangle (r.toFloat(), 14.0f);
+        if (! on) { g.setColour (cardEdge); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 14.0f, 1.0f); }
+    };
+    auto arText = [&] (const juce::String& t, juce::Rectangle<int> r, float size, juce::Colour c, int maxLines = 2)
+    { g.setColour (c); g.setFont (size); g.drawFittedText (t, r, juce::Justification::centredRight, maxLines); };
+    auto backZone = [&] (int target)
+    {
+        auto r = juce::Rectangle<int> (24, 56, 90, 28);
+        arText ("رجوع ←", r, 14.0f, grey, 1);
+        zone (r, [this, target] { showScreen (target); });
+    };
+    auto bigButton = [&] (const juce::String& t, juce::Rectangle<int> r, std::function<void()> fn)
+    {
+        g.setColour (juce::Colours::white);
+        g.fillRoundedRectangle (r.toFloat(), r.getHeight() / 2.0f);
+        g.setColour (juce::Colours::black);
+        g.setFont (17.0f);
+        g.drawFittedText (t, r, juce::Justification::centred, 1);
+        zone (r, std::move (fn));
+    };
+    auto area = getLocalBounds().withTrimmedTop (90).reduced (48, 24);
+
+    if (screen == 1)   // ---------- choice: شات بوت | المطلوب ----------
+    {
+        arText ("اختار اللي محتاجه", area.removeFromTop (44), 26.0f, fg, 1);
+        auto row = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), 720), 260);
+        auto right = row.removeFromRight (row.getWidth() / 2).reduced (10);
+        auto left  = row.reduced (10);
+        card (right, false);
+        arText ("شات بوت", right.removeFromTop (120).reduced (16), 24.0f, fg, 1);
+        arText ("كلميني وأنا أظبطك", right.reduced (16), 15.0f, grey, 2);
+        zone (right.expanded (10), [this] { showScreen (9); });
+        card (left, false);
+        arText ("المطلوب", left.removeFromTop (120).reduced (16), 24.0f, fg, 1);
+        arText ("ميكس · ماستر · توزيع · هندسة صوت", left.reduced (16), 15.0f, grey, 2);
+        zone (left.expanded (10), [this] { showScreen (2); });
+        return;
+    }
+
+    if (screen == 2)   // ---------- needs: 4 toggle cards + ابدأ ----------
+    {
+        arText ("المطلوب", area.removeFromTop (44), 26.0f, fg, 1);
+        static const char* names[4] = { "ميكس", "ماستر", "توزيع", "هندسة صوت" };
+        auto row = area.removeFromTop (180);
+        const int cw = (row.getWidth() - 3 * 12) / 4;
+        for (int i = 3; i >= 0; --i)   // RTL: ميكس rightmost
+        {
+            auto c = row.removeFromRight (cw).reduced (4);
+            card (c, needSel[i]);
+            arText (names[i], c.reduced (8), 18.0f, needSel[i] ? juce::Colours::black : fg, 1);
+            zone (c, [this, i] { needSel[i] = ! needSel[i]; repaint(); });
+            row.removeFromRight (12);
+        }
+        bigButton ("ابدأ", area.withSizeKeepingCentre (260, 52).translated (0, 30),
+                   [this] { computePlan(); showScreen (3); });
+        backZone (1);
+        return;
+    }
+
+    if (screen == 3)   // ---------- reference source ----------
+    {
+        arText ("المرجع", area.removeFromTop (44), 26.0f, fg, 1);
+        static const char* names[3] = { "من يوتيوب", "أغنية على الجهاز", "من غير مرجع" };
+        auto row = area.removeFromTop (180);
+        const int cw = (row.getWidth() - 2 * 12) / 3;
+        for (int i = 0; i < 3; ++i)   // RTL: من يوتيوب rightmost
+        {
+            auto c = row.removeFromRight (cw).reduced (4);
+            card (c, false);
+            arText (names[i], c.reduced (8), 18.0f, fg, 2);
+            if (i == 0) zone (c, [this] { showScreen (4); });
+            if (i == 1) zone (c, [this] { pickReferenceFile(); });
+            if (i == 2) zone (c, [this] { showScreen (5); });
+            row.removeFromRight (12);
+        }
+        backZone (2);
+        return;
+    }
+
+    if (screen == 4)   // ---------- YouTube picker (search box = refIn/refBtn, placed by resized) ----------
+    {
+        arText ("اختار من يوتيوب", area.removeFromTop (40), 22.0f, fg, 1);
+        area.removeFromTop (70);   // space for the search row (refIn/refBtn children)
+        auto grid = area.removeFromTop (juce::jmin (area.getHeight() - 90, 380));
+        const int cols = 3, rows = 2;
+        const int tw = (grid.getWidth() - (cols - 1) * 12) / cols;
+        const int th = (grid.getHeight() - (rows - 1) * 12) / rows;
+        int idx = 0;
+        if (auto* res = refResults.getArray())
+            for (int rr = 0; rr < rows; ++rr)
+                for (int cc = cols - 1; cc >= 0; --cc, ++idx)   // RTL grid
+                {
+                    if (idx >= res->size()) break;
+                    auto t = juce::Rectangle<int> (grid.getX() + cc * (tw + 12), grid.getY() + rr * (th + 12), tw, th);
+                    card (t, idx == ytSelected);
+                    auto title = (*res)[idx]["title"].toString();
+                    arText (title, t.reduced (8), 13.0f, idx == ytSelected ? juce::Colours::black : fg, 3);
+                    const int mine = idx;
+                    zone (t, [this, mine] { ytSelected = mine; repaint(); });
+                }
+        if (! refResults.isArray())
+            arText ("ابحث فوق واختار نتيجة", grid, 16.0f, grey, 1);
+        bigButton ("تأكيد", area.withSizeKeepingCentre (220, 48).translated (0, area.getHeight() - 60),
+                   [this] { showScreen (5); });
+        backZone (3);
+        return;
+    }
+
+    if (screen == 5)   // ---------- input source ----------
+    {
+        arText ("مصدر الصوت", area.removeFromTop (44), 26.0f, fg, 1);
+        auto row = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), 720), 240);
+        auto right = row.removeFromRight (row.getWidth() / 2).reduced (10);
+        auto left  = row.reduced (10);
+        card (right, false);
+        arText ("من الـDAW", right.removeFromTop (110).reduced (16), 22.0f, fg, 1);
+        arText ("يسجّل من التراك المفتوح", right.reduced (16), 14.0f, grey, 2);
+        zone (right.expanded (10), [this] { startRun(); });
+        card (left, false);
+        arText ("عندي أغنية على الجهاز", left.removeFromTop (110).reduced (16), 22.0f, fg, 1);
+        arText ("ملف wav / mp3 من جهازك", left.reduced (16), 14.0f, grey, 2);
+        zone (left.expanded (10), [this] { pickInputFile(); });
+        backZone (3);
+        return;
+    }
+
+    if (screen == 6)   // ---------- analysis + repair progress ----------
+    {
+        if (robotImage.isValid())
+        {
+            const int rh = 180;
+            g.drawImage (robotImage, getLocalBounds().withSizeKeepingCentre (rh * robotImage.getWidth() / juce::jmax (1, robotImage.getHeight()), rh).withY (110).toFloat());
+        }
+        arText ("بيسمع صوتك…", area.removeFromTop (300).removeFromBottom (40), 24.0f, fg, 1);
+        arText ("التحليل بيحدد المقام والدرجة، وبعدها الإصلاح بيمشي لحد ما الصوت ينضف", area.removeFromTop (26), 14.0f, grey, 1);
+        int step = 1;
+        arText (juce::String (step++) + ". قراءة الملف وتحديد النوع", area.removeFromTop (26), 15.0f, grey, 1);
+        arText (juce::String (step++) + ". تحديد المقام والدرجة والسرعة", area.removeFromTop (26), 15.0f, grey, 1);
+        for (auto& pl : planLines)
+            arText (juce::String (step++) + ". " + pl, area.removeFromTop (26), 15.0f, grey, 1);
+        auto r = juce::Rectangle<int> (24, getHeight() - 60, 110, 28);
+        arText ("إلغاء ✕", r, 14.0f, grey, 1);
+        zone (r, [this] { showScreen (5); });
+        return;
+    }
+
+    if (screen == 7)   // ---------- detected maqam confirm gate ----------
+    {
+        arText ("لقيت المقام", area.removeFromTop (60), 20.0f, grey, 1);
+        arText (detectedMaqam + (detectedRoot.isNotEmpty() ? " على " + detectedRoot : ""),
+                area.removeFromTop (70), 40.0f, fg, 1);
+        arText ("راجع المقام قبل ما أكمّل — لو مش مظبوط ارجع وغيّر المصدر", area.removeFromTop (30), 14.0f, grey, 1);
+        bigButton ("تمام، كمّل", area.withSizeKeepingCentre (260, 52).translated (0, 40),
+                   [this] { showScreen (8); });
+        backZone (5);
+        return;
+    }
+
+    if (screen == 8)   // ---------- tracks + per-track يعدّل into the chat ----------
+    {
+        arText ("التراكت · اضغط يعدّل عشان تتكلم على تراك", area.removeFromTop (36), 16.0f, grey, 1);
+        if (trackLines.isEmpty())
+            arText ("لسه مفيش تراكت جاهزة — التوزيع بيتبني بعد ما تكمّل التشغيل", area.removeFromTop (60), 15.0f, grey, 2);
+        for (auto& t : trackLines)
+        {
+            auto rowR = area.removeFromTop (52).reduced (0, 4);
+            card (rowR, false);
+            auto chip = rowR.removeFromLeft (84).reduced (8, 6);
+            g.setColour (juce::Colours::white);
+            g.fillRoundedRectangle (chip.toFloat(), 8.0f);
+            g.setColour (juce::Colours::black);
+            g.setFont (13.0f);
+            g.drawFittedText ("يعدّل ✎", chip, juce::Justification::centred, 1);
+            arText (t, rowR.reduced (10, 0), 16.0f, fg, 1);
+            const juce::String name = t;
+            zone (chip, [this, name]
+            {
+                addChat ("BeatBot", "فتحت تراك " + name + ". عايز تغيّر إيه فيه؟");   // engine: track_revise.open_track (tested)
+                showScreen (9);
+            });
+        }
+        bigButton ("افتح الشات", area.withSizeKeepingCentre (220, 48).translated (0, 20),
+                   [this] { showScreen (9); });
+        return;
+    }
+}
