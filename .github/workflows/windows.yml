@@ -83,8 +83,11 @@ jobs:
           Copy-Item -Recurse -Force mixeldabbah installer/payload/python/Lib/site-packages/mixeldabbah
           # bundle Demucs weights (no download on his PC) and the VC++ runtime.
           # demucs 4.1 loads named models from the HuggingFace hub (adefossez/HTDemucs-6s,
-          # safetensors cached under HF_HOME); TORCH_HOME only covers the legacy fallback.
-          $env:HF_HOME = "$PWD/installer/payload/models"
+          # safetensors cached under HF_HUB_CACHE). Point ONLY the hub cache into the payload:
+          # setting HF_HOME would also drag xet logs and .agent_harnesses.json into the installer.
+          # At runtime mixeldabbah/__init__.py sets HF_HOME=<root>/models, whose default hub
+          # cache is the same <root>/models/hub. TORCH_HOME only covers the legacy fallback.
+          $env:HF_HUB_CACHE = "$PWD/installer/payload/models/hub"
           $env:TORCH_HOME = "$PWD/installer/payload/models"
           # deps were installed with --target, so the runner python cannot see them
           # unless the payload site-packages is on PYTHONPATH (CI failure 5bb7801)
@@ -103,7 +106,8 @@ jobs:
         run: |
           Start-Process -FilePath installer/Output/BeatBot-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
           $missing = @()
-          foreach ($f in @("$env:ProgramData\BeatBot\vst3\BeatBot.vst3", "$env:ProgramData\BeatBot\python\python.exe", "$env:ProgramData\BeatBot\python\Lib\site-packages\mixeldabbah\__init__.py")) {
+          # the .iss installs the plugin to the standard VST3 folder ({commonpf64}), NOT ProgramData
+          foreach ($f in @("$env:ProgramFiles\Common Files\VST3\BeatBot.vst3\Contents\x86_64-win\BeatBot.vst3", "$env:ProgramData\BeatBot\python\python.exe", "$env:ProgramData\BeatBot\python\Lib\site-packages\mixeldabbah\__init__.py")) {
             if (-not (Test-Path $f)) { $missing += $f }
           }
           # demucs 4.1 HF cache: models\hub\models--adefossez--HTDemucs-6s\...\*.safetensors
