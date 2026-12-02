@@ -24,8 +24,9 @@ DiskSpanning=no
 WizardStyle=modern
 UninstallDisplayName=BeatBot
 SetupIconFile=..\assets\beatbot.ico
-UninstallIconFile=..\assets\beatbot.ico
-WizardSmallImageFile=..\assets\beatbot.ico
+; wizard images must be BMP (an .ico here aborts setup at startup: "Bitmap image is not valid")
+WizardImageFile=..\assets\wizard.bmp
+WizardSmallImageFile=..\assets\wizard_small.bmp
 
 [Messages]
 BeveledLabel=تم تطوير من المهندس اسلام دباح - للتواصل 01091103633
