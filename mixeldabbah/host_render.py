@@ -60,6 +60,11 @@ def master_with_reference(target_wav, reference_wav, out_wav):
     Returns True on success; False (caller falls back to builtin chain) if
     matchering is unavailable or the files fail."""
     try:
+        import sys
+        import scipy.ndimage as _nd
+        # matchering<=2.0.6 does "from scipy.ndimage.filters import ..." - that
+        # submodule was removed in modern scipy; alias it so the import resolves.
+        sys.modules.setdefault("scipy.ndimage.filters", _nd)
         import matchering as mg
         mg.process(target_wav, reference_wav, [mg.pcm24(out_wav)])
         import os
