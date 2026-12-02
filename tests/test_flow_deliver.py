@@ -21,6 +21,8 @@ with tempfile.TemporaryDirectory() as d:
     ok(all("part" in t and "name" in t for t in r["tracks"]), "track rows carry part + ordered name")
     names_ar = [t["name_ar"] for t in r["tracks"]]
     ok(len(set(names_ar)) == len(names_ar), "Arabic track names are distinct rows")
+    parts = [x["part"] for x in r["tracks"]]
+    ok(parts.count("vocal") <= 1, "at most one vocal row (idempotent revisit loop, e2e catch)")
     # the stageflow actually planned and ran: plan lines in Arabic, MIDI files exist
     ok(len(man["plan"]) > 0, "adaptive plan lines present (what the progress screen shows)")
     mids = [f for f in os.listdir(d) if f.endswith(".mid")]

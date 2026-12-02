@@ -94,7 +94,7 @@ def handle(req):
               "rhythm": "إيقاع", "perc": "بيركشن", "perc_kit": "درامز", "perc_riq": "رق",
               "perc_drum": "طبل", "hihat": "هايهات", "daff": "دف",
               "qanun": "قانون", "strings": "وتريات", "harmony": "هارموني",
-              "pad": "باد", "accordion": "أكورديون", "stab": "ستاب"}
+              "pad": "باد", "accordion": "أكورديون", "stab": "ستاب", "vocal": "صوت"}
         tracks = [{"part": t["part"], "name": t["name"],
                    "name_ar": ar.get(t["part"], t["part"])} for t in man["layout"]]
         return {"ok": True, "manifest": man, "tracks": tracks}

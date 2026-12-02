@@ -91,6 +91,11 @@ def _run_vocal(ctx):
             f"vocal: {len(r['flagged'])} notes needed shifts beyond the safe limit (flagged, still on-maqam)")
         say("في نغمات كانت بعيدة عن المقام، ظبطتها وعلّمت عليها في التقرير.")
     audio, _ = sf.read(r["wav"], dtype="float32", always_2d=True)
+    # idempotent under the revisit loop: drop earlier vocal entries from prior runs,
+    # otherwise the final mix sums the vocal once per run (e2e catch: 3x vocal rows)
+    ctx["rendered"] = [(ro, a) for ro, a in ctx["rendered"] if ro != "vocal"]
+    ctx["tracks"] = [t for t in ctx["tracks"] if t.get("part") != "vocal"]
+    ctx["manifest"]["tracks"] = [t for t in ctx["manifest"]["tracks"] if t.get("part") != "vocal"]
     ctx["rendered"].insert(0, ("vocal", audio))
     ctx["tracks"].insert(0, dict(part="vocal", **_stats(audio)))
     ctx["manifest"]["tracks"].insert(0, {"part": "vocal", "role": "vocal", "midi": None,
@@ -108,6 +113,13 @@ def _run_arrangement(ctx):
     parts, bpm, maqam, root = ctx["song_parts"], ctx["bpm"], ctx["maqam"], ctx["root"]
     plugins, outdir, sr = ctx["plugins"], ctx["outdir"], ctx["sr"]
     manifest = ctx["manifest"]
+    # idempotent under the revisit loop: a rerun replaces this stage's earlier outputs
+    # instead of stacking duplicate track rows / rendered copies / missing entries
+    ctx["rendered"] = [(ro, a) for ro, a in ctx["rendered"] if ro == "vocal"]
+    ctx["tracks"] = [t for t in ctx["tracks"] if t.get("part") == "vocal"]
+    manifest["tracks"] = [t for t in manifest["tracks"] if t.get("part") == "vocal"]
+    manifest["missing"] = []
+    manifest["asset_picks"] = {}
     parts, nfix = constrain_parts_to_maqam(parts, maqam, root)   # hard gate before delivery
     ctx["song_parts"] = parts
     if nfix:
