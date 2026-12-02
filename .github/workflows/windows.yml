@@ -26,11 +26,11 @@ jobs:
         run: |
           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
           Expand-Archive pluginval.zip -DestinationPath pluginval
-          ./pluginval/pluginval.exe --validate "$env:VST3_PATH" --strictness-level 5 --verbose --output-dir pv-logs
-          $code = $LASTEXITCODE
-          echo "pluginval exit code: $code"
-          if (Test-Path pv-logs) { Get-ChildItem -Recurse pv-logs | ForEach-Object { echo "--- $($_.FullName)"; Get-Content $_.FullName } }
-          if ($code -ne 0) { throw "pluginval failed with exit code $code" }
+          # pluginval.exe is a GUI-subsystem app: pwsh does NOT wait for it, leaving
+          # $LASTEXITCODE unset. Start-Process -Wait -PassThru gives the real exit code.
+          $proc = Start-Process -FilePath ./pluginval/pluginval.exe -ArgumentList @('--validate', $env:VST3_PATH, '--strictness-level', '5', '--verbose') -Wait -PassThru -NoNewWindow
+          echo "pluginval exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "pluginval failed with exit code $($proc.ExitCode)" }
       - name: Python engine tests on Windows
         shell: pwsh
         run: |
