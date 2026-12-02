@@ -49,6 +49,17 @@ def _run_repair(ctx):
         y, _rep = CL.cleanup(y, sr)
         ctx["manifest"]["notes"].append("vocal repair: cleanup applied (denoise/declip)")
     if ctx.get("vocal_off_maqam"):
+        from . import pitch_route as PR
+        host = PR.detect_host(explicit=ctx.get("host_name"), env=os.environ)
+        pl = ctx.get("plugin_names") or [p if isinstance(p, str) else (p.get("name") or "") for p in ctx.get("plugins", [])]
+        route = PR.pitch_repair_route(host, PR.newtone_present(pl))
+        ctx["pitch_route"] = route["route"]
+        if route["message_ar"]:
+            say(route["message_ar"])   # only the FL-without-NewTone case (his 9:03/9:04)
+        if route["route"] == "newtone":
+            ctx["manifest"]["notes"].append(
+                "pitch repair: NewTone automation layer selected (UNTESTED until it runs on his PC); "
+                "engine correction applied as the guaranteed baseline")
         say("بصحّح النغمات النشاز على المقام…")
         y, _rep2 = PC.correct_to_maqam(y, sr, ctx["maqam"], ctx["root"])
         ctx["manifest"]["notes"].append("pitch repair: out-of-maqam notes corrected (engine route)")
