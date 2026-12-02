@@ -21,7 +21,7 @@ target_sources(MixElDabbah PRIVATE
     Source/PluginEditor.cpp
     Source/MaqamEngine.cpp)
 target_compile_definitions(MixElDabbah PUBLIC
-    JUCE_WEB_BROWSER=1 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=1)
+    JUCE_WEB_BROWSER=1 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(MixElDabbah PRIVATE
     juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_extra
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
