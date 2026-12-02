@@ -402,9 +402,9 @@ void MixElDabbahEditor::resized()
     chatLog.setBounds (r);
 }
 
+#if JUCE_WEB_BROWSER
 void MixElDabbahEditor::ensureYtPanel()
 {
-   #if JUCE_WEB_BROWSER
     if (ytPanel == nullptr)
     {
         using WB = juce::WebBrowserComponent;
@@ -415,5 +415,5 @@ void MixElDabbahEditor::ensureYtPanel()
                                             .withWinWebView2Options (WB::Options::WinWebView2{}.withUserDataFolder (data)));
         addAndMakeVisible (*ytPanel);
     }
-   #endif
 }
+#endif
