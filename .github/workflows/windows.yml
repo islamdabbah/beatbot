@@ -83,6 +83,9 @@ jobs:
           Copy-Item -Recurse -Force mixeldabbah installer/payload/python/Lib/site-packages/mixeldabbah
           # bundle Demucs weights (no download on his PC) and the VC++ runtime
           $env:TORCH_HOME = "$PWD/installer/payload/models"
+          # deps were installed with --target, so the runner python cannot see them
+          # unless the payload site-packages is on PYTHONPATH (CI failure 5bb7801)
+          $env:PYTHONPATH = "$PWD\installer\payload\python\Lib\site-packages;$env:PYTHONPATH"
           python -c "from demucs.pretrained import get_model; get_model('htdemucs_6s')"
           Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile installer/payload/vc_redist.x64.exe
           Invoke-WebRequest https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile installer/payload/MicrosoftEdgeWebview2Setup.exe
@@ -97,10 +100,17 @@ jobs:
         run: |
           Start-Process -FilePath installer/Output/BeatBot-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
           $missing = @()
-          foreach ($f in @("$env:ProgramData\BeatBot\vst3\BeatBot.vst3", "$env:ProgramData\BeatBot\python\python.exe", "$env:ProgramData\BeatBot\python\Lib\site-packages\mixeldabbah\__init__.py", "$env:ProgramData\BeatBot\models\htdemucs_6s")) {
+          foreach ($f in @("$env:ProgramData\BeatBot\vst3\BeatBot.vst3", "$env:ProgramData\BeatBot\python\python.exe", "$env:ProgramData\BeatBot\python\Lib\site-packages\mixeldabbah\__init__.py")) {
             if (-not (Test-Path $f)) { $missing += $f }
           }
+          # torch.hub caches weights as models\hub\checkpoints\htdemucs_6s-<hash>.th,
+          # NOT models\htdemucs_6s\ - search recursively, layout-tolerant
+          if (-not (Get-ChildItem -Recurse "$env:ProgramData\BeatBot\models" -Filter "*htdemucs_6s*.th" -ErrorAction SilentlyContinue)) { $missing += "demucs htdemucs_6s weights under models\" }
           if ($missing) { throw "installer smoke test FAILED, missing: $missing" }
+          # end-to-end: the SHIPPED python + SHIPPED site-packages must import the engine
+          # and load the SHIPPED weights offline (mixeldabbah/__init__.py sets TORCH_HOME)
+          & "$env:ProgramData\BeatBot\python\python.exe" -c "import mixeldabbah; from demucs.pretrained import get_model; get_model('htdemucs_6s'); print('payload python loads demucs model OK')"
+          if ($LASTEXITCODE -ne 0) { throw "payload python cannot load the bundled demucs model" }
           echo "installer smoke test PASSED"
       - uses: actions/upload-artifact@v4
         with:
