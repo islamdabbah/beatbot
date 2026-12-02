@@ -104,7 +104,13 @@ jobs:
       - name: Smoke test the installer (silent install + verify payload)
         shell: pwsh
         run: |
-          Start-Process -FilePath installer/Output/BeatBot-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          Get-PSDrive C, D | Select-Object Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table
+          # capture the exit code and Inno's own log: with /VERYSILENT /SUPPRESSMSGBOXES an abort
+          # is otherwise invisible (CI run ab0e7d3: setup exited in ~1s having installed nothing)
+          $proc = Start-Process -FilePath installer/Output/BeatBot-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',("/LOG=" + $PWD.Path + "\installer\setup.log") -Wait -PassThru
+          echo "setup exit code: $($proc.ExitCode)"
+          if (Test-Path installer\setup.log) { echo '---- inno setup.log tail ----'; Get-Content installer\setup.log -Tail 60 }
+          if ($proc.ExitCode -ne 0) { throw "BeatBot-Setup.exe exited $($proc.ExitCode)" }
           $missing = @()
           # the .iss installs the plugin to the standard VST3 folder ({commonpf64}), NOT ProgramData
           foreach ($f in @("$env:ProgramFiles\Common Files\VST3\BeatBot.vst3\Contents\x86_64-win\BeatBot.vst3", "$env:ProgramData\BeatBot\python\python.exe", "$env:ProgramData\BeatBot\python\Lib\site-packages\mixeldabbah\__init__.py")) {
