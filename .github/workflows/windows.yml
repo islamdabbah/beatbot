@@ -9,6 +9,7 @@ jobs:
       # die on the Windows cp1252 console (UnicodeEncodeError in test_chat_revise)
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
+      PYTHONPATH: ${{ github.workspace }}   # pytest-style test files import mixeldabbah without a sys.path shim
     steps:
       - uses: actions/checkout@v4
       - name: Get JUCE 8.0.6 (same version the Linux syntax checks used)

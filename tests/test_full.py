@@ -7,8 +7,11 @@ from mixeldabbah import presets, feel as feelmod, ensemble, tashreeq
 from mixeldabbah.synth import midi_to_wav
 
 results = []
+skips = []
 def check(name, cond, note=""):
     results.append((name, bool(cond), note))
+def skip(name, note=""):
+    skips.append((name, note))
 
 # 1. all 51 scales x 12 roots build correctly
 NOTES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"]
@@ -53,13 +56,14 @@ for maq in ['hijaz','kurd','nahawand','ionian']:
     else: det_bad.append((maq, top))
 check("ensemble detects maqam family+root from MIDI", det_ok == 4, f"{det_ok}/4 {det_bad}")
 
-# 5. tashreeq on real kontakt image
+# 5. tashreeq on real kontakt image (local asset on his PC; SKIP when absent, never fake)
 img = '/downloads/image-3bb0131c.jpg'
 if os.path.exists(img):
-    r = tashreeq.annotate(img, 'kurd', 'G', '/tmp/tashreeq_test.png')
-    check("tashreeq annotates kontakt image", os.path.exists('/tmp/tashreeq_test.png') and r, str(r)[:60])
+    out_png = os.path.join(tempfile.mkdtemp(), 'tashreeq_test.png')
+    r = tashreeq.annotate(img, 'kurd', 'G', out_png)
+    check("tashreeq annotates kontakt image", os.path.exists(out_png) and r, str(r)[:60])
 else:
-    check("tashreeq annotates kontakt image", False, "test image missing")
+    skip("tashreeq annotates kontakt image", "test image not on this machine (his PC asset)")
 
 # 6. presets + feel
 tmp2 = tempfile.mkdtemp()
@@ -71,11 +75,13 @@ f = feelmod.extract_feel(humanize(base, seed=7))
 out = feelmod.apply_feel(base, f, strength=1.0, seed=1)
 check("feel capture + apply", f["timing_std"] > 0 and any(o[3] != b[3] for o, b in zip(out, base)))
 
-# 7. audio render + loudness (mix/master pipeline)
+# 7. audio render + loudness (mix/master pipeline) — renders the FRESH hijaz midi from section 4
+fresh_mid = os.path.join(tmp, "hijaz.mid")
 try:
     import pyloudnorm as pyln, soundfile as sf
-    midi_to_wav('/tmp/ens_test.mid', '/tmp/ens_test2.wav')
-    y, sr = sf.read('/tmp/ens_test2.wav')
+    fresh_wav = os.path.join(tmp, 'ens_test2.wav')
+    midi_to_wav(fresh_mid, fresh_wav)
+    y, sr = sf.read(fresh_wav)
     meter = pyln.Meter(sr)
     loud = meter.integrated_loudness(y)
     check("audio render + loudness analysis", loud < 0, f"{loud:.1f} LUFS")
@@ -86,10 +92,10 @@ except Exception as e:
 env = dict(os.environ, PYTHONPATH='.')
 r1 = subprocess.run([sys.executable, '-m', 'mixeldabbah', 'scales'], capture_output=True, text=True, env=env)
 r2 = subprocess.run([sys.executable, '-m', 'mixeldabbah', 'song', '--maqam', 'rast', '--root', 'C', '--style', 'saidi', '--out', tmp], capture_output=True, text=True, env=env)
-r3 = subprocess.run([sys.executable, '-m', 'mixeldabbah', 'detect', '/tmp/ens_test.mid'], capture_output=True, text=True, env=env)
+r3 = subprocess.run([sys.executable, '-m', 'mixeldabbah', 'detect', fresh_mid], capture_output=True, text=True, env=env)
 check("CLI scales", r1.returncode == 0 and "51" in r1.stdout)
 check("CLI song", r2.returncode == 0 and "تراك" in r2.stdout)
-check("CLI detect", r3.returncode == 0 and "hijaz" in r3.stdout or "shadd_araban" in r3.stdout or "hijazkar" in r3.stdout)
+check("CLI detect", r3.returncode == 0 and ("hijaz" in r3.stdout or "shadd_araban" in r3.stdout or "hijazkar" in r3.stdout), (r3.stdout + r3.stderr)[:80])
 
 # 13. audio -> MIDI transcription (basic-pitch, offline ONNX) + maqam detection
 def t_transcribe():
@@ -171,4 +177,7 @@ except Exception as e:
 passed = sum(1 for _, ok, _ in results if ok)
 for name, ok, note in results:
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  ({note})" if note else ""))
-print(f"\nSCOREBOARD: {passed}/{len(results)} passed")
+for name, note in skips:
+    print(f"SKIP  {name}" + (f"  ({note})" if note else ""))
+print(f"\nSCOREBOARD: {passed}/{len(results)} passed, {len(skips)} skipped")
+sys.exit(1 if passed < len(results) else 0)   # CI must not hide a FAIL behind a green step
