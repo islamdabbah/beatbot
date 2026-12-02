@@ -7,6 +7,7 @@ Humanization: timing jitter, velocity arcs, phrase breathing, oriental
 ornaments (trills, mordents, slides), organ-style voicing, pedal bass.
 """
 import random
+import zlib
 import mido
 
 TPQ = 480
@@ -22,17 +23,20 @@ def _set_bend_range(track, ch, semitones=2):
 
 def _note_abs_events(ch, pitch, vel, dur, t):
     """Absolute-time event tuples for one note (with quarter bend handling).
-    Priorities at equal times: note_off (0) < old bend reset (1) < new bend set (1, later
-    insertion) < note_on (2): a quarter note always sounds with ITS OWN bend, even when the
-    previous note's bend resets at the same tick."""
+    Priorities at equal times: note_off (0) < new bend set (2) < note_on (3).
+    There is deliberately NO bend reset at note end: bends are channel-wide, quarter
+    notes share a channel across parts, and every quarter bend is the same +50 cents, so
+    a mid-sustain reset from an ending note would drop a still-sounding note by 50 cents
+    (and at equal ticks clobber a starting note's own bend, depending on insertion order -
+    the CI 9b620b1 flake: sikah B G-quarter sounded as G-natural). The bend is simply set
+    again before every quarter note_on; natural notes live on a different channel."""
     quarter = (pitch % 1) != 0
     base = int(pitch)
     if quarter:
-        return [(t, 1, ("pitchwheel", ch, BEND_QUARTER)),
-                (t, 2, ("note_on", ch, base, vel)),
-                (t + dur, 0, ("note_off", ch, base, 0)),
-                (t + dur, 1, ("pitchwheel", ch, 0))]
-    return [(t, 2, ("note_on", ch, base, vel)),
+        return [(t, 2, ("pitchwheel", ch, BEND_QUARTER)),
+                (t, 3, ("note_on", ch, base, vel)),
+                (t + dur, 0, ("note_off", ch, base, 0))]
+    return [(t, 3, ("note_on", ch, base, vel)),
             (t + dur, 0, ("note_off", ch, base, 0))]
 
 def _flush(track, ops):
@@ -446,6 +450,8 @@ def full_song_any(maqam_name, root, style_id, octave=4, seed=42):
     if voices:
         extra = SV.build(style_id, voices, SONG_STRUCTURES, structure, maqam_name, root, octave, seed)
         for k, evs in extra.items():
-            parts[k] = humanize(evs, seed + hash(k) % 100, timing_std=5, vel_std=6)
+            # crc32, not hash(): str hashing is per-process randomized (PYTHONHASHSEED),
+            # which made the same song humanize differently on every CI run
+            parts[k] = humanize(evs, seed + zlib.crc32(k.encode("utf-8")) % 100, timing_std=5, vel_std=6)
     parts, _ = constrain_parts_to_maqam(parts, maqam_name, root)   # hard gate: nothing leaves outside the maqam
     return parts, bpm, structure

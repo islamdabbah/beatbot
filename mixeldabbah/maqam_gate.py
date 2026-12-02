@@ -10,6 +10,7 @@ Never returns 'pass' silently on disagreement. Estimators:
 import numpy as np
 import os, sys
 from . import maqam as MQ, master_analyzer as M
+from .midi_engine import BEND_QUARTER
 from .analysis import detect_maqam
 
 def _hist_score(hist, ending=None):
@@ -108,7 +109,13 @@ def midi_profile(midi_path):
             t += m.time
             if m.type == "pitchwheel": bend[m.channel] = m.pitch
             elif m.type == "note_on" and m.velocity > 0 and m.channel != 9:
-                on[(m.channel, m.note)] = (t, m.note + bend.get(m.channel, 0) / 8192.0 * 2.0)
+                # Only a ~quarter-tone offset is an intentional maqam pitch. Lead slide/vibrato
+                # bends share the channel; a note starting mid-slide (humanize legato overlap)
+                # would otherwise inherit the slide's bend and read off-maqam - a measurement
+                # artifact, not a real violation (CI 9b620b1 flake, rast E 0.998).
+                b = bend.get(m.channel, 0)
+                qb = b if abs(abs(b) - BEND_QUARTER) <= 32 else 0
+                on[(m.channel, m.note)] = (t, m.note + qb / 8192.0 * 2.0)
             elif m.type in ("note_off", "note_on") and m.channel != 9:
                 st = on.pop((m.channel, m.note), None)
                 if st: h[int(round(st[1] * 2)) % 24] += max(1.0, t - st[0])
