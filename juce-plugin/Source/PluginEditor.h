@@ -41,10 +41,13 @@ private:
     // settings + about (overlay inside the editor)
     juce::TextButton settingsBtn { "\xE2\x9A\x99" }, langBtn, darkBtn, closeSettingsBtn;
     juce::Label aboutTitle, creditLabel, phoneLabel;
+    juce::Image portraitImage;
+    juce::ImageComponent portraitComp;   // his approved portrait, settings/About page
     bool darkMode = true, arabicUi = true, settingsOpen = false;
     void applyTheme();
     void showSettings (bool);
     static juce::String creditText();
+    static juce::String settingsCreditText();
     static juce::String greetingText();
     static juce::String phoneText();
    #if JUCE_WEB_BROWSER

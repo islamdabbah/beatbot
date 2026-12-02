@@ -16,6 +16,7 @@ juce_add_plugin(MixElDabbah
     NEEDS_WEB_BROWSER TRUE
     NEEDS_WEBVIEW2 TRUE)
 juce_generate_juce_header(MixElDabbah)
+juce_add_binary_data(BeatBotAssets SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../assets/islam_portrait.png)
 target_sources(MixElDabbah PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -23,5 +24,6 @@ target_sources(MixElDabbah PRIVATE
 target_compile_definitions(MixElDabbah PUBLIC
     JUCE_WEB_BROWSER=1 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(MixElDabbah PRIVATE
+    BeatBotAssets
     juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_extra
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

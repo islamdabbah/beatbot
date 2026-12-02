@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <BinaryData.h>
 
 MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
@@ -100,7 +101,10 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
         addChildComponent (*l);
         l->setJustificationType (juce::Justification::centred);
     }
-    creditLabel.setText (creditText(), juce::dontSendNotification);
+    portraitImage = juce::ImageCache::getFromMemory (BinaryData::islam_portrait_png, BinaryData::islam_portrait_pngSize);
+    portraitComp.setImage (portraitImage, juce::RectanglePlacement::centred);
+    addChildComponent (portraitComp);
+    creditLabel.setText (settingsCreditText(), juce::dontSendNotification);
     addChat ("BeatBot", greetingText() + "\n" + creditText());
     phoneLabel.setText (phoneText(), juce::dontSendNotification);
     settingsBtn.onClick = [this] { showSettings (! settingsOpen); };
@@ -293,15 +297,16 @@ void MixElDabbahEditor::timerCallback()
 // Credit text is the user's own wording, verbatim. Do not edit without his say-so.
 juce::String MixElDabbahEditor::greetingText() { return juce::String (juce::CharPointer_UTF8 ("\xD8\xA7\xD8\xB2\xD9\x8A\xD9\x83\x20\xD9\x8A\xD8\xA7\x20\xD8\xA5\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85\xD8\x8C\x20\xD8\xB9\xD8\xA7\xD9\x85\xD9\x84\x20\xD8\xA5\xD9\x8A\xD9\x87\x20\xD8\xA7\xD9\x84\xD9\x86\xD9\x87\xD8\xA7\xD8\xB1\xD8\xAF\xD9\x87\xD8\x9F\x20\xD8\xA3\xD9\x86\xD8\xA7\x20\x42\x65\x61\x74\x42\x6F\x74\xD8\x8C\x20\xD9\x82\xD9\x88\xD9\x84\xD9\x8A\x20\xD8\xA5\xD9\x8A\xD9\x87\x20\xD8\xA7\xD9\x84\xD9\x84\xD9\x8A\x20\xD9\x81\xD9\x8A\x20\xD8\xAF\xD9\x85\xD8\xA7\xD8\xBA\xD9\x83\x20\xD9\x88\xD9\x86\xD8\xA8\xD8\xAF\xD8\xA3\x2E")); }
 juce::String MixElDabbahEditor::creditText() { return juce::String (juce::CharPointer_UTF8 ("\xD8\xAA\xD9\x85\x20\xD8\xAA\xD8\xB7\xD9\x88\xD9\x8A\xD8\xB1\xD9\x8A\x20\xD9\x85\xD9\x86\x20\xD8\xA7\xD9\x84\xD9\x85\xD9\x87\xD9\x86\xD8\xAF\xD8\xB3\x20\xD8\xA7\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85\x20\xD8\xAF\xD8\xA8\xD8\xA7\xD8\xAD")); }
-juce::String MixElDabbahEditor::phoneText() { return "01091103633"; }
+juce::String MixElDabbahEditor::phoneText() { return juce::String (juce::CharPointer_UTF8 ("\xD9\x84\xD9\x84\xD8\xAA\xD9\x88\xD8\xA7\xD8\xB5\xD9\x84\x20")) + "01091103633"; }
+juce::String MixElDabbahEditor::settingsCreditText() { return juce::String (juce::CharPointer_UTF8 ("\xD8\xAA\xD9\x85\x20\xD8\xAA\xD8\xB7\xD9\x88\xD9\x8A\xD8\xB1\x20\xD9\x85\xD9\x86\x20\xD8\xA7\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85\x20\xD8\xAF\xD8\xA8\xD8\xA7\xD8\xAD")); }
 
 void MixElDabbahEditor::showSettings (bool open)
 {
     settingsOpen = open;
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &langBtn, &darkBtn, &closeSettingsBtn, &aboutTitle, &creditLabel, &phoneLabel })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &langBtn, &darkBtn, &closeSettingsBtn, &aboutTitle, &creditLabel, &phoneLabel, &portraitComp })
         c->setVisible (open);
     for (auto* c : getChildren())
-        if (c != &settingsBtn && c != &langBtn && c != &darkBtn && c != &closeSettingsBtn && c != &aboutTitle && c != &creditLabel && c != &phoneLabel)
+        if (c != &settingsBtn && c != &langBtn && c != &darkBtn && c != &closeSettingsBtn && c != &aboutTitle && c != &creditLabel && c != &phoneLabel && c != &portraitComp)
             c->setVisible (! open && c->getProperties().getWithDefault ("hiddenByMode", true));
     if (! open) setMode (mode);              // restore the mode's own controls
     resized(); repaint();
@@ -329,12 +334,20 @@ void MixElDabbahEditor::applyTheme()
     repaint();
 }
 
+static void paintPortraitFrame (juce::Graphics& g, const juce::ImageComponent& comp)
+{
+    if (! comp.isVisible()) return;
+    g.setColour (juce::Colour (0xffd4af37));
+    g.drawRoundedRectangle (comp.getBounds().toFloat().expanded (4.0f), 12.0f, 3.0f);
+}
+
 void MixElDabbahEditor::paint (juce::Graphics& g)
 {
     g.fillAll (darkMode ? juce::Colour (0xff000000) : juce::Colour (0xffffffff));
     g.setColour (darkMode ? juce::Colours::white : juce::Colours::black);
     g.setFont (24.0f);
     g.drawText ("BeatBot", getLocalBounds().removeFromTop (50), juce::Justification::centred);
+    if (settingsOpen) paintPortraitFrame (g, portraitComp);
 }
 
 void MixElDabbahEditor::resized()
@@ -345,6 +358,12 @@ void MixElDabbahEditor::resized()
         auto s = getLocalBounds().reduced (60).withTrimmedTop (60);
         langBtn.setBounds (s.removeFromTop (44)); s.removeFromTop (10);
         darkBtn.setBounds (s.removeFromTop (44)); s.removeFromTop (30);
+        {
+            const int pw = juce::jmin (s.getWidth(), 240);
+            const int ph = pw * portraitImage.getHeight() / juce::jmax (1, portraitImage.getWidth());
+            auto prow = s.removeFromTop (ph + 14);
+            portraitComp.setBounds (prow.withSizeKeepingCentre (pw, ph));
+        }
         aboutTitle.setBounds (s.removeFromTop (30));
         creditLabel.setBounds (s.removeFromTop (34));
         phoneLabel.setBounds (s.removeFromTop (30)); s.removeFromTop (20);
