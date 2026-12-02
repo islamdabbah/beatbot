@@ -1,11 +1,14 @@
-; BeatBot - ONE installer, Next-Next-Install. NOT compiled or run yet (no Inno Setup here).
+﻿; BeatBot - ONE installer, Next-Next-Install. NOT compiled or run yet (no Inno Setup here).
 ; Installs the VST3 to the standard folder every DAW scans (C:\Program Files\Common Files\VST3)
 ; and a private Python + dependencies silently (no Python install step shown to the user).
 ; CI stages the payload in installer\payload\ before compiling (see .github\workflows\windows.yml).
 [Setup]
 AppName=BeatBot
 AppVersion=0.1.0
-AppPublisher=BeatBot
+AppPublisher=المهندس اسلام دباح
+AppCopyright=تم تطوير من المهندس اسلام دباح - للتواصل 01091103633
+VersionInfoDescription=مساعدك الشخصي في التوزيع والميكس والماستر
+AppContact=01091103633
 DefaultDirName={commonappdata}\BeatBot
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -23,6 +26,10 @@ UninstallDisplayName=BeatBot
 SetupIconFile=..\assets\beatbot.ico
 UninstallIconFile=..\assets\beatbot.ico
 WizardSmallImageFile=..\assets\beatbot.ico
+
+[Messages]
+BeveledLabel=تم تطوير من المهندس اسلام دباح - للتواصل 01091103633
+WelcomeLabel2=مساعدك الشخصي في التوزيع والميكس والماستر%n%nسيتم تثبيت [name] على جهازك.
 
 [Files]
 ; the plugin: standard VST3 folder, found automatically by FL Studio and any VST3 host after a plugin rescan
