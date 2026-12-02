@@ -126,6 +126,26 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
     }
     settingsTitle.setFont (juce::Font (24.0f, juce::Font::bold));
     settingsTitle.setJustificationType (juce::Justification::centredRight);
+    // home/welcome screen: robot + BEATBOT + his credit; tap anywhere to enter the chat
+    robotImage = juce::ImageCache::getFromMemory (BinaryData::robot_png, BinaryData::robot_pngSize);
+    robotComp.setImage (robotImage, juce::RectanglePlacement::centred);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &homeLayer, &robotComp, &homeTitle, &homeDesc, &homeCredit, &homePhone, &homeVersion })
+    {
+        addChildComponent (*c);
+        c->getProperties().set ("homeComp", true);
+        c->setInterceptsMouseClicks (false, false);
+    }
+    homeLayer.setInterceptsMouseClicks (true, false);
+    homeLayer.onClick = [this] { showHome (false); };
+    homeTitle.setJustificationType (juce::Justification::centred);
+    homeTitle.setFont (juce::Font (34.0f, juce::Font::bold));
+    homeDesc.setJustificationType (juce::Justification::centred);
+    homeDesc.setFont (juce::Font (16.0f));
+    homeCredit.setJustificationType (juce::Justification::centred);
+    homeCredit.setFont (juce::Font (18.0f, juce::Font::bold));
+    homePhone.setJustificationType (juce::Justification::centred);
+    homeVersion.setJustificationType (juce::Justification::centred);
+    homeVersion.setColour (juce::Label::textColourId, juce::Colours::grey);
     portraitImage = juce::ImageCache::getFromMemory (BinaryData::islam_portrait_png, BinaryData::islam_portrait_pngSize);
     portraitComp.setImage (portraitImage, juce::RectanglePlacement::centred);
     creditLabel.setText (settingsCreditText(), juce::dontSendNotification);
@@ -144,6 +164,7 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
     };
     applyTheme();
     updateRefEnabled();
+    updateVisibility();          // home screen covers the main UI until the first tap
     modeBtn[3].setToggleState (true, juce::dontSendNotification);
     setMode (3);
     startTimerHz (4);
@@ -335,18 +356,33 @@ juce::String MixElDabbahEditor::creditText() { return juce::String (juce::CharPo
 juce::String MixElDabbahEditor::phoneText() { return juce::String (juce::CharPointer_UTF8 ("\xD9\x84\xD9\x84\xD8\xAA\xD9\x88\xD8\xA7\xD8\xB5\xD9\x84\x20")) + "01091103633"; }
 juce::String MixElDabbahEditor::settingsCreditText() { return juce::String (juce::CharPointer_UTF8 ("\xD8\xAA\xD9\x85\x20\xD8\xAA\xD8\xB7\xD9\x88\xD9\x8A\xD8\xB1\x20\xD9\x85\xD9\x86\x20\xD8\xA7\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85\x20\xD8\xAF\xD8\xA8\xD8\xA7\xD8\xAD")); }
 
-void MixElDabbahEditor::showSettings (bool open)
+void MixElDabbahEditor::updateVisibility()
 {
-    settingsOpen = open;
     for (auto* c : getChildren())
     {
         if (c == &settingsBtn) { c->setVisible (true); continue; }
         if (c->getProperties().getWithDefault ("settingsComp", false))
-            c->setVisible (open);
+            c->setVisible (settingsOpen);
+        else if (c->getProperties().getWithDefault ("homeComp", false))
+            c->setVisible (homeOpen && ! settingsOpen);
         else
-            c->setVisible (! open && c->getProperties().getWithDefault ("hiddenByMode", true));
+            c->setVisible (! settingsOpen && ! homeOpen && c->getProperties().getWithDefault ("hiddenByMode", true));
     }
+}
+
+void MixElDabbahEditor::showSettings (bool open)
+{
+    settingsOpen = open;
     if (! open) setMode (mode);              // restore the mode's own controls
+    updateVisibility();
+    resized(); repaint();
+}
+
+void MixElDabbahEditor::showHome (bool open)
+{
+    homeOpen = open;
+    if (! open) setMode (mode);              // reveal the chat/main UI behind the home screen
+    updateVisibility();
     resized(); repaint();
 }
 
@@ -371,6 +407,12 @@ void MixElDabbahEditor::applyTheme()
     sizeTitle.setText (arabicUi ? "حجم نافذة البرنامج" : "Window size", juce::dontSendNotification);
     sizeSub.setText (arabicUi ? "تكبير واجهة البرنامج فى الـDAW" : "Scale the plugin UI in the DAW", juce::dontSendNotification);
     aboutTitle.setText (arabicUi ? "حول" : "About", juce::dontSendNotification);
+    homeTitle.setText ("BEATBOT", juce::dontSendNotification);
+    homeDesc.setText (arabicUi ? "مساعدك الصوتي في الاستوديو: يسمع صوتك، يوزّعلك المقام، يوزّعلك موسيقى،\nويمكس ويماستر بالبلجنز اللي عندك."
+                               : "Your studio assistant: hears you, arranges your maqam,\nmixes and masters with your plugins.", juce::dontSendNotification);
+    homeCredit.setText (arabicUi ? "تم تطويري من المهندس اسلام دباح" : "Developed by Eng. Islam Dabbah", juce::dontSendNotification);
+    homePhone.setText ("01091103633", juce::dontSendNotification);
+    homeVersion.setText ("BeatBot v1.0", juce::dontSendNotification);
     const auto fg = darkMode ? juce::Colours::white : juce::Colours::black;
     const auto bg = darkMode ? juce::Colour (0xff000000) : juce::Colour (0xffffffff);
     for (auto* c : getChildren())
@@ -401,10 +443,7 @@ void MixElDabbahEditor::paint (juce::Graphics& g)
     g.fillAll (darkMode ? juce::Colour (0xff000000) : juce::Colour (0xffffffff));
     g.setColour (darkMode ? juce::Colours::white : juce::Colours::black);
     g.setFont (24.0f);
-    if (settingsOpen)
-        g.drawText ("BeatBot", 20, 10, 200, 36, juce::Justification::centredLeft);   // mockup: logo top-left, gear top-right
-    else
-        g.drawText ("BeatBot", getLocalBounds().removeFromTop (50), juce::Justification::centred);
+    g.drawText ("BeatBot", 20, 10, 200, 36, juce::Justification::centredLeft);   // mockups: logo top-left, gear top-right
     if (settingsOpen)
     {
         for (const auto& cb : cardBounds)
@@ -429,6 +468,22 @@ void MixElDabbahEditor::paint (juce::Graphics& g)
 void MixElDabbahEditor::resized()
 {
     settingsBtn.setBounds (getWidth() - 56, 10, 40, 32);
+    if (homeOpen)
+    {
+        homeLayer.setBounds (getLocalBounds());
+        auto h = getLocalBounds().reduced (40);
+        h.removeFromTop (56);                    // header: BEATBOT left, gear right
+        auto col = h.withSizeKeepingCentre (juce::jmin (h.getWidth(), 720), h.getHeight());
+        const int rh = juce::jmin (230, col.getHeight() * 32 / 100);
+        robotComp.setBounds (col.removeFromTop (rh + 8).withSizeKeepingCentre (rh * robotImage.getWidth() / juce::jmax (1, robotImage.getHeight()), rh));
+        homeTitle.setBounds (col.removeFromTop (54));
+        homeDesc.setBounds (col.removeFromTop (64));
+        col.removeFromTop (12);
+        homeCredit.setBounds (col.removeFromTop (30));
+        homePhone.setBounds (col.removeFromTop (26));
+        homeVersion.setBounds (getLocalBounds().removeFromBottom (30));
+        return;
+    }
     if (settingsOpen)
     {
         auto s = getLocalBounds().reduced (48);

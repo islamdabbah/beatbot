@@ -109,6 +109,19 @@ private:
                 ytTitle, ytSub, sizeTitle, sizeSub;
     juce::Rectangle<int> cardBounds[3];
     juce::Label aboutTitle, creditLabel, phoneLabel;
+    // home/welcome screen (his approved mockup: robot + BEATBOT + credit), tap anywhere to enter the chat
+    struct ClickLayer : public juce::Component
+    {
+        std::function<void()> onClick;
+        void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    };
+    ClickLayer homeLayer;
+    juce::Image robotImage;
+    juce::ImageComponent robotComp;
+    juce::Label homeTitle, homeDesc, homeCredit, homePhone, homeVersion;
+    bool homeOpen = true;
+    void showHome (bool);
+    void updateVisibility();
     juce::Image portraitImage;
     juce::ImageComponent portraitComp;   // his approved portrait, settings/About page
     juce::Rectangle<int> aboutBoxBounds; // the framed About box pinned to the settings page bottom

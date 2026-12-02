@@ -16,7 +16,7 @@ juce_add_plugin(MixElDabbah
     NEEDS_WEB_BROWSER TRUE
     NEEDS_WEBVIEW2 TRUE)
 juce_generate_juce_header(MixElDabbah)
-juce_add_binary_data(BeatBotAssets SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../assets/islam_portrait.png)
+juce_add_binary_data(BeatBotAssets SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../assets/islam_portrait.png ${CMAKE_CURRENT_SOURCE_DIR}/../assets/robot.png)
 target_sources(MixElDabbah PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
