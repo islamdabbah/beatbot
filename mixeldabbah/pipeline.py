@@ -1,45 +1,74 @@
-"""End to end, zero manual placement:
- plan instruments -> match to INSTALLED plugins -> write one .mid per role named
- for its instrument + manifest.json -> render each role through its matched
- installed instrument -> mix with level balance -> master with installed effects.
-Anything with no installed match is NOT faked: it is listed in `missing` with a
-free recommendation. Our built-in master chain is used only if allow_builtin."""
+"""End to end, zero manual placement — staged and adaptive (his 8:30 voice note):
+ the stageflow planner looks at the material and decides which of the five stages are
+ needed and in what order — vocal sound engineering, arrangement (MIDI + render through
+ INSTALLED instruments), per-instrument mixing, final mix, master with installed effects —
+ skipping what the material does not need, with a bounded revisit loop re-checking
+ earlier work after every stage. Anything with no installed match is NOT faked: it is
+ listed in `missing` with a free recommendation. The built-in master chain is used only
+ if allow_builtin. Output is MIDI tracks + stems + manifest, never only a bounce."""
 import json, os
 import numpy as np
 from . import instrument_match as IM, mix_chain as MC, host_render as H, master_analyzer as M
+from . import stageflow as SF
 
-def deliver(parts, bpm, maqam, root, style, plugins, outdir, density=0.5,
-            allow_builtin=False, sr=44100, preset_dirs=(), emit=None,
-            kontakt=(), samples=()):
-    say = emit or (lambda m: None)
+ROLES_FOR_PART = {"lead": "oriental_organ", "harmony": "strings", "chords": "piano",
+                  "bass": "bass", "bass_808": "bass", "strings": "strings",
+                  "rhythm": "percussion", "perc": "percussion", "perc_kit": "drums",
+                  "hihat": "drums", "daff": "percussion", "stab": "synth",
+                  "qanun": "qanun", "accordion": "accordion", "pad": "strings"}
+
+
+def _stats(audio):
+    return {"peak": float(np.max(np.abs(audio))) if len(audio) else 0.0,
+            "rms": float(np.sqrt(np.mean(audio ** 2))) + 1e-9 if len(audio) else 0.0}
+
+
+def _run_vocal(ctx):
+    """Stage 1: cleanup + autotune to the confirmed maqam + reverb/delay/compressor."""
     import soundfile as sf
-    from .midi_engine import parts_to_midi
-    os.makedirs(outdir, exist_ok=True)
-    roles_for_part = {"lead": "oriental_organ", "harmony": "strings", "chords": "piano",
-                      "bass": "bass", "bass_808": "bass", "strings": "strings",
-                      "rhythm": "percussion", "perc": "percussion", "perc_kit": "drums",
-                      "hihat": "drums", "daff": "percussion", "stab": "synth", "qanun": "qanun", "accordion": "accordion", "pad": "strings"}
-    present = [(roles_for_part.get(k, k), k) for k in parts if parts[k]]
-    from .midi_engine import constrain_parts_to_maqam
-    parts, _nfix = constrain_parts_to_maqam(parts, maqam, root)   # hard gate before delivery
-    if _nfix:
-        say(f"ظبطت {_nfix} نغمة كانت بره المقام قبل التسليم.")
+    from . import vocal_stage as VS
+    say = ctx["say"]
+    r = VS.process_vocal(ctx["vocal_audio"], ctx["maqam"], ctx["root"], ctx["outdir"],
+                         sr=ctx["sr"], emit=say)
+    ctx["vocal_wav"] = r["wav"]
+    ctx["vocal_notes"] = r["notes"]
+    ctx["vocal_processed"] = True
+    ctx["vocal_off_maqam"] = 0
+    if r["flagged"]:
+        ctx["manifest"]["notes"].append(
+            f"vocal: {len(r['flagged'])} notes needed shifts beyond the safe limit (flagged, still on-maqam)")
+        say("في نغمات كانت بعيدة عن المقام، ظبطتها وعلّمت عليها في التقرير.")
+    audio, _ = sf.read(r["wav"], dtype="float32", always_2d=True)
+    ctx["rendered"].insert(0, ("vocal", audio))
+    ctx["tracks"].insert(0, dict(part="vocal", **_stats(audio)))
+    ctx["manifest"]["tracks"].insert(0, {"part": "vocal", "role": "vocal", "midi": None,
+                                         "plugin": None, "rendered": os.path.basename(r["wav"])})
+
+
+def _run_arrangement(ctx):
+    """Stage 2: maqam gate -> per-part MIDI named for its instrument -> render through
+    the matched INSTALLED instrument (or list as missing with a recommendation)."""
+    say = ctx["say"]
+    import soundfile as sf
+    from .midi_engine import parts_to_midi, constrain_parts_to_maqam
+    from . import assets as A, patch_select as PS
+    from .maqam_names import part_ar as _pa
+    parts, bpm, maqam, root = ctx["song_parts"], ctx["bpm"], ctx["maqam"], ctx["root"]
+    plugins, outdir, sr = ctx["plugins"], ctx["outdir"], ctx["sr"]
+    manifest = ctx["manifest"]
+    parts, nfix = constrain_parts_to_maqam(parts, maqam, root)   # hard gate before delivery
+    ctx["song_parts"] = parts
+    if nfix:
+        say(f"ظبطت {nfix} نغمة كانت بره المقام قبل التسليم.")
+    present = [(ROLES_FOR_PART.get(k, k), k) for k in parts if parts[k]]
     say(f"بدوّر على الآلات المنصّبة عندك لـ {len(present)} تراكات…")
     match = IM.match_instruments([(r, "") for r, _ in present], plugins)
-    # unified local asset selection (spec 26f): roles no installed plugin covers
-    # fall back to Kontakt libraries and loose samples already on his PC
-    from . import assets as A
-    # look up assets for EVERY role: a role matched only by the generic sampler
-    # fallback still needs to know WHICH library/sample to load
-    picks = A.match_assets([(r, "") for r, _ in present], kontakt=kontakt, samples=samples) if (kontakt or samples) else {}
+    picks = A.match_assets([(r, "") for r, _ in present],
+                           kontakt=ctx["kontakt"], samples=ctx["samples"]) if (ctx["kontakt"] or ctx["samples"]) else {}
     samplers = [p["name"] for p in plugins if p.get("kind") == "instrument"
                 and any(k in p["name"].lower() for k in ("kontakt", "sampler", "sforzando", "halion"))]
-    manifest = {"maqam": maqam, "root": root, "style": style, "bpm": bpm, "tracks": [], "missing": [], "notes": [], "asset_picks": {}}
-    from . import patch_select as PS
-    presets = PS.scan_presets(list(preset_dirs)) if preset_dirs else []
-    rendered = []
+    presets = PS.scan_presets(list(ctx["preset_dirs"])) if ctx["preset_dirs"] else []
     by_path = {p["name"]: p for p in plugins}
-    from .maqam_names import part_ar as _pa
     for role, part in present:
         plug = (match.get(role) or [None])[0]
         pick = None
@@ -69,47 +98,138 @@ def deliver(parts, bpm, maqam, root, style, plugins, outdir, density=0.5,
         else:
             try:
                 audio, info = H.render_midi(os.path.join(outdir, fname), by_path[plug]["path"], sr=sr,
-                                         preset_path=PS.choose(role, presets, plug) if presets else None)
+                                            preset_path=PS.choose(role, presets, plug) if presets else None)
                 tr["preset"] = info.get("preset_used")
-                wav = fname.replace(".mid", ".wav"); sf.write(os.path.join(outdir, wav), audio, sr)
-                tr["rendered"] = wav; rendered.append((role, audio))
+                wav = fname.replace(".mid", ".wav")
+                sf.write(os.path.join(outdir, wav), audio, sr)
+                tr["rendered"] = wav
+                ctx["rendered"].append((role, audio))
+                ctx["tracks"].append(dict(part=part, **_stats(audio)))
             except RuntimeError as e:
                 manifest["missing"].append({"role": role, "why": str(e)})
         manifest["tracks"].append(tr)
+    ctx["parts"] = ctx["song_parts"]     # arrangement check reads this
+    if not ctx["rendered"]:
+        say("مفيش صوت متنفّذ أخليه ميكس، هكتفي بالميدي.")
+
+
+def _equal_loudness_gains(ctx):
+    gains = {}
+    for (role, audio) in ctx["rendered"]:
+        rms = float(np.sqrt(np.mean(audio ** 2))) + 1e-9
+        gains[role] = min((10 ** (-24 / 20)) / rms, 4.0)   # rule-based equal-loudness start
+    return gains
+
+
+def _run_instr_mix(ctx):
+    """Stage 3: each instrument (and rhythm) gets its own level treatment."""
+    ctx["say"]("بظبط مستوى كل آلة لوحدها…")
+    ctx["gains"] = _equal_loudness_gains(ctx)
+    for t in ctx["tracks"]:                      # post-gain stats for the revisit checks
+        g = ctx["gains"].get(_role_of(ctx, t["part"]), 1.0)
+        t["peak"] *= g
+        t["rms"] *= g
+
+
+def _role_of(ctx, part):
+    for role, p in [(ROLES_FOR_PART.get(k, k), k) for k in ctx["song_parts"]]:
+        if p == part:
+            return role
+    return "vocal" if part == "vocal" else part
+
+
+def _run_final_mix(ctx):
+    """Stage 4: sum everything with the per-instrument gains into one mix."""
+    ctx["say"]("بجمّع التراكات وبظبط الميكس…")
+    gains = ctx.get("gains") or _equal_loudness_gains(ctx)
+    ctx["gains"] = gains
+    rendered = ctx["rendered"]
+    n = max(len(a) for _, a in rendered)
+    mix = np.zeros((n, 2), dtype=np.float32)
+    for role, a in rendered:
+        mix[:len(a)] += a * gains.get(role, 1.0)
+    peak = float(np.max(np.abs(mix))) + 1e-9
+    if peak > 10 ** (-1 / 20):
+        mix = mix * (10 ** (-1 / 20) / peak)
+        ctx["manifest"]["notes"].append("final mix normalized to -1 dBFS peak")
+    ctx["mix"] = mix
+    ctx["mix_peak"] = float(np.max(np.abs(mix)))
+    ctx["mix_wav"] = "mix"
+
+
+def _run_master(ctx):
+    """Stage 5: master through his INSTALLED effects (or built-in only if allowed),
+    then verify loudness and bring it into -16..-8 LUFS without crossing the peak ceiling."""
+    say = ctx["say"]
+    import soundfile as sf
+    import pedalboard as pb
+    plugins, outdir, sr = ctx["plugins"], ctx["outdir"], ctx["sr"]
+    manifest = ctx["manifest"]
+    by_path = {p["name"]: p for p in plugins}
+    chain = MC.build_chain(plugins)
+    manifest["chain"] = chain["chain"]
+    manifest["recommendations"] = chain["recommendations"]
+    say("بعمل الماستر بالبلجنز اللي عندك…" if chain["chain"]
+        else "مفيش بلجنز ماستر منصّبة، هسيب الميكس من غير ماستر وأقترح عليك.")
+    fx = []
+    for c in chain["chain"]:
+        try:
+            fx.append(pb.load_plugin(by_path[c["plugin"]]["path"]))
+        except Exception as e:
+            manifest["notes"].append(f"could not load {c['plugin']}: {str(e)[:80]}")
+    if not fx and ctx["allow_builtin"]:
+        fx = H.builtin_master_chain()
+        manifest["notes"].append("built-in chain used (allowed)")
+    elif not fx:
+        manifest["notes"].append("no installed effects: mix left unmastered (see recommendations)")
+    out = pb.Pedalboard(fx)(ctx["mix"].T.copy(), sr).T if fx else ctx["mix"]
+    peak = float(np.max(np.abs(out))) + 1e-9
+    out = out * min(1.0, 10 ** (-1 / 20) / peak)
+    try:
+        import pyloudnorm as pyln
+        lufs = float(pyln.Meter(sr).integrated_loudness(out))
+        if np.isfinite(lufs) and not (-16.0 <= lufs <= -8.0):
+            target = min(max(lufs, -16.0), -8.0)
+            g = 10 ** ((target - lufs) / 20)
+            ceiling = 10 ** (-1 / 20) / (float(np.max(np.abs(out))) * g + 1e-9)
+            out = out * g * min(1.0, ceiling)
+            lufs = float(pyln.Meter(sr).integrated_loudness(out))
+            manifest["notes"].append(f"master loudness adjusted toward -16..-8 LUFS (now {lufs:.1f})")
+        ctx["master_lufs"] = lufs
+    except Exception as e:
+        manifest["notes"].append(f"loudness check skipped: {str(e)[:60]}")
+    sf.write(os.path.join(outdir, "mix_master.wav"), out.astype(np.float32), sr)
+    manifest["mix"] = "mix_master.wav"
+    ctx["mastered"] = True
+    say("خلصت الميكس والماستر.")
+
+
+def deliver(parts, bpm, maqam, root, style, plugins, outdir, density=0.5,
+            allow_builtin=False, sr=44100, preset_dirs=(), emit=None,
+            kontakt=(), samples=(), vocal_audio=None, max_revisits=2):
+    """Plan -> run the needed stages adaptively -> manifest. Same outputs as before,
+    plus manifest['plan'] (the planner's Arabic plan, what the panel shows) and
+    manifest['revisit_log'] (what was re-checked and why)."""
+    say = emit or (lambda m: None)
+    os.makedirs(outdir, exist_ok=True)
+    ctx = {"song_parts": parts, "bpm": bpm, "maqam": maqam, "root": root, "style": style,
+           "plugins": plugins, "outdir": outdir, "sr": sr, "preset_dirs": preset_dirs,
+           "kontakt": kontakt, "samples": samples, "allow_builtin": allow_builtin,
+           "say": say, "rendered": [], "tracks": [],
+           "manifest": {"maqam": maqam, "root": root, "style": style, "bpm": bpm,
+                        "tracks": [], "missing": [], "notes": [], "asset_picks": {}}}
+    if vocal_audio:
+        ctx["vocal_audio"] = vocal_audio
+    runners = {"vocal_engineering": _run_vocal, "arrangement": _run_arrangement,
+               "instrument_mixing": _run_instr_mix, "final_mix": _run_final_mix,
+               "master": _run_master}
+    plan0 = SF.plan_stages(ctx)
+    ctx["manifest"]["plan"] = SF.plan_list_ar(plan0)
+    ctx, log = SF.run_adaptive(ctx, runners, max_revisits=max_revisits, emit=emit)
+    manifest = ctx["manifest"]
+    manifest["revisit_log"] = log
     from . import layout
     manifest["layout"] = layout.order_tracks([t["part"] for t in manifest["tracks"]])
-    mix = None
-    if rendered:
-        n = max(len(a) for _, a in rendered)
-        mix = np.zeros((n, 2), dtype=np.float32)
-        for role, a in rendered:
-            rms = float(np.sqrt(np.mean(a ** 2))) + 1e-9
-            g = (10 ** (-24 / 20)) / rms                      # rule-based equal-loudness start
-            g = min(g, 4.0)
-            mix[:len(a)] += a * g
-    say("بجمّع التراكات وبظبط الميكس…" if rendered else "مفيش صوت متنفّذ أخليه ميكس، هكتفي بالميدي.")
-    chain = MC.build_chain(plugins)
-    manifest["chain"] = chain["chain"]; manifest["recommendations"] = chain["recommendations"]
-    if mix is not None:
-        say("بعمل الماستر بالبلجنز اللي عندك…" if chain["chain"] else "مفيش بلجنز ماستر منصّبة، هسيب الميكس من غير ماستر وأقترح عليك.")
-        import pedalboard as pb
-        fx = []
-        for c in chain["chain"]:
-            pth = by_path[c["plugin"]]["path"]
-            try:
-                fx.append(pb.load_plugin(pth))
-            except Exception as e:
-                manifest["notes"].append(f"could not load {c['plugin']}: {str(e)[:80]}")
-        if not fx and allow_builtin:
-            fx = H.builtin_master_chain(); manifest["notes"].append("built-in chain used (allowed)")
-        elif not fx:
-            manifest["notes"].append("no installed effects: mix left unmastered (see recommendations)")
-        out = pb.Pedalboard(fx)(mix.T.copy(), sr).T if fx else mix
-        peak = float(np.max(np.abs(out))) + 1e-9
-        out = out * min(1.0, 10 ** (-1 / 20) / peak)
-        sf.write(os.path.join(outdir, "mix_master.wav"), out.astype(np.float32), sr)
-        manifest["mix"] = "mix_master.wav"
-        say("خلصت الميكس والماستر.")
     with open(os.path.join(outdir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
     return manifest
