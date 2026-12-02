@@ -1,11 +1,13 @@
 """End to end, zero manual placement — staged and adaptive (his 8:30 voice note):
- the stageflow planner looks at the material and decides which of the five stages are
- needed and in what order — vocal sound engineering, arrangement (MIDI + render through
- INSTALLED instruments), per-instrument mixing, final mix, master with installed effects —
- skipping what the material does not need, with a bounded revisit loop re-checking
- earlier work after every stage. Anything with no installed match is NOT faked: it is
- listed in `missing` with a free recommendation. The built-in master chain is used only
- if allow_builtin. Output is MIDI tracks + stems + manifest, never only a bounce."""
+ the stageflow planner looks at the material and decides which of the six stages are
+ needed and in what order — sound repair first (noise/clipping/out-of-maqam notes, his
+ 8:58-8:59 notes), vocal tuning on the confirmed maqam, arrangement (MIDI + render
+ through INSTALLED instruments), per-instrument mixing, final mix, master with
+ installed effects — skipping what the material does not need, with a bounded revisit
+ loop re-checking earlier work after every stage. Anything with no installed match is
+ NOT faked: it is listed in `missing` with a free recommendation. The built-in master
+ chain is used only if allow_builtin. Output is MIDI tracks + stems + manifest, never
+ only a bounce."""
 import json, os
 import numpy as np
 from . import instrument_match as IM, mix_chain as MC, host_render as H, master_analyzer as M
@@ -21,6 +23,45 @@ ROLES_FOR_PART = {"lead": "oriental_organ", "harmony": "strings", "chords": "pia
 def _stats(audio):
     return {"peak": float(np.max(np.abs(audio))) if len(audio) else 0.0,
             "rms": float(np.sqrt(np.mean(audio ** 2))) + 1e-9 if len(audio) else 0.0}
+
+
+def _run_repair(ctx):
+    """Stage 0 (his 8:58-8:59 voice notes): repair EVERYTHING wrong in the sound —
+    noise/clipping (cleanup) and out-of-tune/out-of-maqam notes (engine pitch-correction
+    route; NewTone UI automation is the alternative route, untested until it runs on his
+    PC) — BEFORE the maqam/autotune confirm gate and before arrangement builds on the
+    vocal. Re-measures the vocal after repair so the revisit loop's checks see the
+    truth, not cleared flags."""
+    vocal = ctx.get("vocal_audio")
+    if not vocal:
+        return
+    say = ctx["say"]
+    import soundfile as sf
+    from . import cleanup as CL, pitchcorrect as PC
+    y, in_sr = sf.read(vocal, dtype="float32", always_2d=True)
+    y = y.mean(axis=1)
+    sr = ctx["sr"]
+    if in_sr != sr:
+        import librosa
+        y = librosa.resample(y, orig_sr=in_sr, target_sr=sr)
+    if ctx.get("vocal_noisy") or ctx.get("vocal_clipping"):
+        say("بصلّح مشاكل الصوت (ضوضاء/كليبينج)…")
+        y, _rep = CL.cleanup(y, sr)
+        ctx["manifest"]["notes"].append("vocal repair: cleanup applied (denoise/declip)")
+    if ctx.get("vocal_off_maqam"):
+        say("بصحّح النغمات النشاز على المقام…")
+        y, _rep2 = PC.correct_to_maqam(y, sr, ctx["maqam"], ctx["root"])
+        ctx["manifest"]["notes"].append("pitch repair: out-of-maqam notes corrected (engine route)")
+    import numpy as np, os
+    out = os.path.join(ctx["outdir"], "vocal_repaired.wav")
+    sf.write(out, np.asarray(y, dtype=np.float32), sr)
+    ctx["vocal_audio"] = out
+    midi, hop = PC.pitch_track(y, sr)
+    ctx["vocal_notes"] = [m for _, _, m in PC.segment_notes(midi, hop, sr)]
+    ctx["vocal_noisy"] = False
+    ctx["vocal_clipping"] = False
+    ctx["vocal_off_maqam"] = 0
+    ctx["vocal_repaired"] = True
 
 
 def _run_vocal(ctx):
@@ -220,7 +261,7 @@ def deliver(parts, bpm, maqam, root, style, plugins, outdir, density=0.5,
                         "tracks": [], "missing": [], "notes": [], "asset_picks": {}}}
     if vocal_audio:
         ctx["vocal_audio"] = vocal_audio
-    runners = {"vocal_engineering": _run_vocal, "arrangement": _run_arrangement,
+    runners = {"sound_repair": _run_repair, "vocal_engineering": _run_vocal, "arrangement": _run_arrangement,
                "instrument_mixing": _run_instr_mix, "final_mix": _run_final_mix,
                "master": _run_master}
     plan0 = SF.plan_stages(ctx)

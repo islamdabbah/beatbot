@@ -1,17 +1,25 @@
 """Adaptive stage planner + bounded revisit loop (his 8:30 voice note: NO fixed order —
 the plugin thinks like a top-tier sound engineer, looks at the material and decides what
 each part needs and in what order, skipping what is not needed).
-The default flow (vocal -> arrangement -> per-instrument mix -> final mix -> master) is
-the planner's STARTING HEURISTIC, not a constraint. The revisit loop stays: after each
-planned stage, earlier stages' checks re-run against the new context; a stage that fails
-is re-run (bounded per stage by max_revisits), and every decision is logged with its
-Arabic reason for the chat panel. The 'اللي هيتنفذ بالترتيب' panel shows the PLAN."""
+His 8:58-8:59 voice notes add one structural rule: after analysis the plugin repairs
+EVERYTHING wrong in the sound first — noise, clipping, and out-of-tune/out-of-maqam
+notes (pitch repair via the engine route; NewTone automation is the alternative route,
+untested until it runs on his PC) — and keeps repairing until the sound is clean
+(bounded revisit loop) BEFORE the maqam/autotune confirm screen and before arrangement.
+The default flow (repair -> vocal tuning -> arrangement -> per-instrument mix -> final
+mix -> master) is the planner's STARTING HEURISTIC, not a constraint. The revisit loop
+stays: after each planned stage, earlier stages' checks re-run against the new context;
+a stage that fails is re-run (bounded per stage by max_revisits), and every decision is
+logged with its Arabic reason for the chat panel. The 'اللي هيتنفذ بالترتيب' panel
+shows the PLAN."""
 
 # catalog of known stages (ids, Arabic names, step descriptions). The planner picks
 # from this catalog; it never invents stages the code cannot run.
 STAGES = [
-    {"id": "vocal_engineering", "name_ar": "هندسة صوت للصوت",
-     "steps_ar": ["تنضيف", "أوتوتيون على المقام", "ريفيرب", "ديلاي", "كومبريسور"]},
+    {"id": "sound_repair", "name_ar": "هندسة صوت",
+     "steps_ar": ["تنضيف", "إصلاح كليبينج", "تصحيح النغمات النشاز"]},
+    {"id": "vocal_engineering", "name_ar": "تظبيط الصوت",
+     "steps_ar": ["أوتوتيون على المقام", "ريفيرب", "ديلاي", "كومبريسور"]},
     {"id": "arrangement", "name_ar": "توزيع",
      "steps_ar": ["توزيع (MIDI)"]},
     {"id": "instrument_mixing", "name_ar": "ميكس كل آلة لوحدها",
@@ -32,6 +40,7 @@ def analyze_context(ctx):
     return {
         "has_vocal": bool(ctx.get("vocal_notes") or ctx.get("vocal_wav") or ctx.get("vocal_audio")),
         "vocal_noisy": ctx.get("vocal_noisy"),
+        "vocal_clipping": ctx.get("vocal_clipping"),
         "vocal_off_maqam": ctx.get("vocal_off_maqam"),          # count of out-of-maqam notes, if measured
         "vocal_processed": bool(ctx.get("vocal_processed")),
         "has_parts": bool(ctx.get("parts")),
@@ -55,29 +64,46 @@ def plan_stages(ctx):
     from . import maqam as MQ  # noqa: F401  (maqam fit is judged via vocal_off_maqam)
     reasons, skipped, want = {}, {}, set()
 
-    # 1) vocal engineering: only if there IS a vocal that needs something
+    # 1) sound repair FIRST (his 8:58-8:59 notes): fix every detected problem in the
+    # sound — noise, clipping, and out-of-tune/out-of-maqam notes — before the
+    # maqam/autotune confirm gate and before anything builds on the vocal.
+    if a["has_vocal"]:
+        rr = []
+        if a["vocal_noisy"]:
+            rr.append("التسجيل فيه ضوضاء محتاج تنضيف")
+        if a["vocal_clipping"]:
+            rr.append("التسجيل فيه كليبينج محتاج إصلاح")
+        if a["vocal_off_maqam"]:
+            rr.append(f"في {a['vocal_off_maqam']} نغمة بره المقام محتاجة تصحيح")
+        if rr:
+            want.add("sound_repair"); reasons["sound_repair"] = rr
+        else:
+            skipped["sound_repair"] = "الصوت نضيف، مفيش مشاكل محتاجة إصلاح"
+    else:
+        skipped["sound_repair"] = "مفيش صوت بشري في الشغل ده"
+
+    # 2) vocal tuning (the maqam/autotune gate's stage): only if there IS a vocal that
+    # needs tuning or space FX. Pitch REPAIR already happened in sound_repair.
     if a["has_vocal"]:
         r = []
-        if a["vocal_noisy"]:
-            r.append("التسجيل فيه ضوضاء محتاج تنضيف")
         if a["vocal_off_maqam"]:
-            r.append(f"في {a['vocal_off_maqam']} نغمة بره المقام محتاجة تصحيح")
+            r.append(f"أوتوتيون على المقام بعد تصحيح {a['vocal_off_maqam']} نغمة")
         if not a["vocal_processed"] and not r:
             r.append("الصوت لسه ما اتظبطش (ريفيرب/ديلاي/كومبريسور)")
-        if r and not a["vocal_processed"] or (a["vocal_off_maqam"] or a["vocal_noisy"]):
-            want.add("vocal_engineering"); reasons["vocal_engineering"] = r or ["الصوت محتاج تظبيط"]
+        if r:
+            want.add("vocal_engineering"); reasons["vocal_engineering"] = r
         else:
-            skipped["vocal_engineering"] = "الصوت نضيف وعلى المقام، مش محتاج تدخل"
+            skipped["vocal_engineering"] = "الصوت متظبط وعلى المقام، مش محتاج تدخل"
     else:
         skipped["vocal_engineering"] = "مفيش صوت بشري في الشغل ده"
 
-    # 2) arrangement: skip when parts already exist
+    # 3) arrangement: skip when parts already exist
     if a["has_parts"]:
         skipped["arrangement"] = "التوزيع موجود خلاص"
     else:
         want.add("arrangement"); reasons["arrangement"] = ["مفيش توزيع لسه"]
 
-    # 3) per-instrument mixing: needed when several tracks or any unbalanced one
+    # 4) per-instrument mixing: needed when several tracks or any unbalanced one
     if a["n_tracks"] >= 2 or a["tracks_unbalanced"]:
         want.add("instrument_mixing")
         reasons["instrument_mixing"] = ([f"تراكات محتاجة تظبيط: {'، '.join(a['tracks_unbalanced'])}"]
@@ -85,7 +111,7 @@ def plan_stages(ctx):
     else:
         skipped["instrument_mixing"] = "مفيش تراكات كفاية تتماكس لوحدها"
 
-    # 4) final mix: only when something rendered/exists to sum
+    # 5) final mix: only when something rendered/exists to sum
     if a["has_mix"] or a["n_tracks"] >= 1 or "arrangement" in want:
         want.add("final_mix")
         reasons["final_mix"] = (["الميكس بيشتّم (peak عالي)"] if (a["mix_peak"] or 0) > 0.98
@@ -93,7 +119,7 @@ def plan_stages(ctx):
     else:
         skipped["final_mix"] = "مفيش صوت يتعمله ميكس"
 
-    # 5) master: only over a mix; skip if already mastered in range
+    # 6) master: only over a mix; skip if already mastered in range
     if a["mastered"] and a["master_lufs"] is not None and -16.0 <= a["master_lufs"] <= -8.0:
         skipped["master"] = f"الماستر متظبط خلاص ({a['master_lufs']:.1f} LUFS)"
     elif "final_mix" in want or a["has_mix"]:
@@ -105,8 +131,9 @@ def plan_stages(ctx):
         skipped["master"] = "مفيش ميكس يتعمله ماستر"
 
     # order: heuristic default, with one engineer's rule that overrides it —
-    # a vocal that is off-maqam MUST be corrected before arrangement builds on it
-    # (the maqam+tonic of his vocal is a hard constraint everywhere).
+    # a vocal that is off-maqam MUST be repaired (pitch included) before arrangement
+    # builds on it (the maqam+tonic of his vocal is a hard constraint everywhere),
+    # and repair always precedes the tuning gate (his 8:58-8:59 notes).
     plan = [sid for sid in HEURISTIC_ORDER if sid in want]
     return {"plan": plan, "reasons": reasons, "skipped": skipped}
 
@@ -129,6 +156,27 @@ def default_checks():
     """Per-stage acceptance checks against the CURRENT context (they see later stages' output).
     Each returns (ok, reason_ar). reason_ar is used in the revisit log and the chat."""
     from . import maqam as MQ
+
+    def repair_ok(ctx):
+        # the repair loop's gate (his 8:58-8:59 notes): sound must be CLEAN — no noise,
+        # no clipping, no out-of-maqam notes left — before tuning and arrangement.
+        problems = []
+        if ctx.get("vocal_noisy"):
+            problems.append("ضوضاء")
+        if ctx.get("vocal_clipping"):
+            problems.append("كليبينج")
+        if ctx.get("vocal_off_maqam"):
+            problems.append(f"{ctx['vocal_off_maqam']} نغمة بره المقام")
+        else:
+            notes = ctx.get("vocal_notes") or []
+            maqam, root = ctx.get("maqam"), ctx.get("root")
+            if notes and maqam and root:
+                bad = [n for n in notes if MQ.snap_to_maqam(n, maqam, root) != n]
+                if bad:
+                    problems.append(f"{len(bad)} نغمة نشاز")
+        if problems:
+            return False, f"الصوت لسه فيه: {'، '.join(problems)}"
+        return True, ""
 
     def vocal_ok(ctx):
         notes = ctx.get("vocal_notes") or []
@@ -165,7 +213,7 @@ def default_checks():
             return False, f"الماستر طلع {lufs:.1f} LUFS بره المدى"
         return True, ""
 
-    return {"vocal_engineering": vocal_ok, "arrangement": arrangement_ok,
+    return {"sound_repair": repair_ok, "vocal_engineering": vocal_ok, "arrangement": arrangement_ok,
             "instrument_mixing": instrument_mix_ok, "final_mix": final_mix_ok,
             "master": master_ok}
 
