@@ -31,11 +31,23 @@ jobs:
           $proc = Start-Process -FilePath ./pluginval/pluginval.exe -ArgumentList @('--validate', $env:VST3_PATH, '--strictness-level', '5', '--verbose') -Wait -PassThru -NoNewWindow
           echo "pluginval exit code: $($proc.ExitCode)"
           if ($proc.ExitCode -ne 0) { throw "pluginval failed with exit code $($proc.ExitCode)" }
-      - name: Python engine tests on Windows
+      - name: Python engine tests on Windows (full suite + per-library tests)
         shell: pwsh
         run: |
-          py -3 -m pip install numpy scipy mido librosa soundfile pretty_midi pedalboard
-          py -3 tests/test_full.py
+          py -3 -m pip install pytest numpy scipy mido librosa soundfile pedalboard pillow arabic-reshaper python-bidi opencv-python-headless "basic-pitch[onnx]" onnxruntime demucs
+          py -3 -m pytest tests/test_libraries.py -q
+          if ($LASTEXITCODE -ne 0) { throw "per-library tests failed" }
+          Get-ChildItem tests/test_*.py | Where-Object { $_.Name -ne 'test_libraries.py' } | ForEach-Object {
+            py -3 $_.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$($_.Name) failed" }
+          }
+      - name: Lint + security scan (ruff + bandit, advisory)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          py -3 -m pip install ruff bandit
+          py -3 -m ruff check mixeldabbah tests --select F,E9
+          py -3 -m bandit -q -r mixeldabbah -ll
       - uses: actions/upload-artifact@v4
         with:
           name: BeatBot-vst3
