@@ -309,3 +309,11 @@ track list or pattern count is baked in anywhere. No code change needed.
   (ضربة/لوب/لحني), BPM and maqam estimate for loops, "مستخدمة" marker when the
   arrangement used it, filter chips (الكل، ضربات، لوبات، صاجات، طبول، لحنية) and the
   library totals on top. UI not built in JUCE.
+
+## Addendum to section 14 (Dec 2, evening): user-takeover rule
+Islam's rule: while BeatBot drives the mouse, ANY user mouse/keyboard input means
+PAUSE and ASK "أكمل أنا ولا هتكمل إنت؟" - if he says he drives, automation stops;
+the user always wins. Implemented as mixeldabbah/takeover.py (TakeoverGuard:
+listener injected; real pynput hook activates in the Windows mouse layer, which is
+still NOT BUILT pending his PC). TESTED (Linux, headless): test_takeover.py 4/4 -
+pause+ask on input, resume on continue, stop on user-takes-over, no ask when idle.
