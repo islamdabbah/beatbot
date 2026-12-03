@@ -74,17 +74,17 @@ private:
     void timerCallback() override;
     MixElDabbahProcessor& proc;
     juce::ComboBox maqamBox, rootBox, rhythmBox;
-    juce::TextButton generateBtn { "توليد / Generate" };
+    juce::TextButton generateBtn;
     juce::Label dragLabel, analysisLabel;
     // chat panel (typing, paste works in JUCE TextEditor) + audio analysis
     juce::TextEditor chatLog, chatIn;
-    juce::TextButton sendBtn { "ابعت / Send" }, analyzeBtn { "حلّل ملف صوت / Analyze audio" };
+    juce::TextButton sendBtn, analyzeBtn;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::var currentProposal;
     // modes: 0 arrange only, 1 mix+master only, 2 sound engineering, 3 full chain
     juce::TextButton modeBtn[4];
     juce::ComboBox contentBox;
-    juce::TextButton pickAudioBtn { "اختار ملف الصوت / Pick audio" }, runBtn { "شغّل / Run" };
+    juce::TextButton pickAudioBtn, runBtn;
     juce::Label modeHint;
     int mode = 3;
     juce::File selectedAudio;
@@ -96,9 +96,9 @@ private:
     juce::File outputRoot() const;
     // reference confirm loop: name -> play in the YouTube panel -> yes/no (no = his own reference)
     juce::TextEditor refIn;
-    juce::TextButton refBtn { "ابحث عن مرجع / Find reference" }, yesBtn { "أيوه" }, noBtn { "لا" }, openYtBtn { "افتح في يوتيوب" };
+    juce::TextButton refBtn, yesBtn, noBtn, openYtBtn;
     juce::Label refLabel;
-    juce::TextButton listenBtn { "استمع على التراك / Listen on track" };
+    juce::TextButton listenBtn;
     juce::var refState, refPlay, confirmedRef;
     // settings + about (overlay inside the editor) — layout matches his approved 5-box mockup:
     // card 1: اللغة / الشكل الغامق, card 2: الصوت / تعلّم من يوتيوب, card 3: حجم نافذة البرنامج, About at the bottom
@@ -158,6 +158,12 @@ private:
     static juce::String settingsCreditText();
     static juce::String greetingText();
     static juce::String phoneText();
+    // every UI string follows the selected language (his acceptance bar, Dec 3 FL run):
+    // arabicUi -> Arabic everywhere, English -> English everywhere. CharPointer_UTF8 keeps the
+    // Arabic bytes correct regardless of compiler codepage flags.
+    juce::String tr (const char* ar, const char* en) const
+    { return arabicUi ? juce::String (juce::CharPointer_UTF8 (ar)) : juce::String (en); }
+    juce::String modeHintText (int m) const;
    #if JUCE_WEB_BROWSER
     std::unique_ptr<juce::WebBrowserComponent> ytPanel;
     void ensureYtPanel();   // only when built with a web view (Windows WebView2: NOT verified)

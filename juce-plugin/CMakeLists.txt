@@ -23,6 +23,11 @@ target_sources(MixElDabbah PRIVATE
     Source/MaqamEngine.cpp)
 target_compile_definitions(MixElDabbah PUBLIC
     JUCE_WEB_BROWSER=1 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+# Arabic UI strings are narrow UTF-8 literals in the sources. Without /utf-8 MSVC decodes them as
+# CP1252 and every Arabic label renders as mojibake (his first FL Studio run, Dec 3).
+if (MSVC)
+    target_compile_options(MixElDabbah PRIVATE /utf-8)
+endif()
 target_link_libraries(MixElDabbah PRIVATE
     BeatBotAssets
     juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_extra
