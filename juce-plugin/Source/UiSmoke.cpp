@@ -179,11 +179,14 @@ int main (int argc, char* argv[])
         editor->uiTestLanguage (true);
         for (int s : screens)
         {
-            const int n = editor->uiTestHitCount();
+            editor->uiTestShowScreen (s);
+            editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);       // paints: fills hitRects
+            const int n = editor->uiTestHitCount();                                       // count THIS screen's zones
+            check (n > 0, "screen " + juce::String (s) + " " + tag + " has clickable zones (" + juce::String (n) + ")");
             for (int i = 0; i < n; ++i)
             {
                 editor->uiTestShowScreen (s);
-                editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);   // paints: fills hitRects
+                editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);   // repaint: hitRects back to this screen
                 const auto before = editor->uiTestState();
                 const auto dialogsBefore = editor->uiTestSkippedDialogs();
                 editor->uiTestInvoke (i);

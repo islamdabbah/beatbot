@@ -139,8 +139,12 @@ jobs:
           $exe = Get-ChildItem -Recurse juce-plugin/build -Filter "BeatBotUiSmoke.exe" | Select-Object -First 1
           if (-not $exe) { throw "BeatBotUiSmoke.exe not found" }
           # a real audio file for the end-to-end analyze/arrange run
-          python -c "import numpy as np, scipy.io.wavfile as w; sr=22050; t=np.arange(int(sr*5))/sr; f=440*2**((55+12+3-69)/12); y=0.6*np.sin(2*np.pi*f*t)+0.2*np.sin(4*np.pi*f*t); w.write('smoke_audio.wav', sr, (y*32767*0.8).astype(np.int16))"
-          & $exe.FullName "ui_shots" "smoke_audio.wav"
+          # stdlib only: the interpreter on PATH here has no numpy (a later setup-python overrides the first)
+          python -c "import math, wave, struct; sr=22050; n=int(sr*5); f=523.25; w=wave.open('smoke_audio.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(b''.join(struct.pack('<h', int(0.5*32767*(math.sin(2*math.pi*f*i/sr)+0.3*math.sin(4*math.pi*f*i/sr)))) for i in range(n))); w.close()"
+          if (-not (Test-Path smoke_audio.wav)) { throw "smoke audio file was not created" }
+          $audioPath = (Resolve-Path smoke_audio.wav).Path
+          echo "smoke audio: $audioPath"
+          & $exe.FullName "ui_shots" "$audioPath"
           $rc = $LASTEXITCODE
           echo "UI smoke exit code: $rc"
           if ($rc -ne 0) { throw "UI smoke test found problems (see ui_shots + log above)" }
