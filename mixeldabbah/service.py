@@ -13,6 +13,12 @@ process. Commands:
 """
 import json, os, sys, traceback
 
+# the plugin reads our stdout as UTF-8 (JUCE createStringFromData); Windows pipes
+# default to cp1256/cp1252 and would mojibake the Arabic replies
+if hasattr (sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure (encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure (encoding="utf-8", errors="replace")
+
 def _chat(text, state):
     t = text.strip().lower()
     if any(k in t for k in ("مقام", "maqam")):

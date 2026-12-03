@@ -102,7 +102,29 @@ private:
     juce::var refState, refPlay, confirmedRef;
     // settings + about (overlay inside the editor) — layout matches his approved 5-box mockup:
     // card 1: اللغة / الشكل الغامق, card 2: الصوت / تعلّم من يوتيوب, card 3: حجم نافذة البرنامج, About at the bottom
-    juce::TextButton settingsBtn { "\xE2\x9A\x99" };
+    struct GearButton : public juce::Button
+    {
+        GearButton() : juce::Button ("settings") {}
+        void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (5.0f);
+            const float cx = r.getCentreX(), cy = r.getCentreY();
+            const float ro = r.getWidth() * 0.42f, ri = ro * 0.55f;
+            juce::Path p;
+            for (int i = 0; i < 8; ++i)
+            {
+                const float a = juce::MathConstants<float>::twoPi * i / 8.0f;
+                p.addRoundedRectangle (cx + ro * std::sin (a) - ro * 0.16f, cy - ro * std::cos (a) - ro * 0.16f,
+                                       ro * 0.32f, ro * 0.32f, ro * 0.1f);
+            }
+            p.addEllipse (cx - ro, cy - ro, ro * 2.0f, ro * 2.0f);
+            p.addEllipse (cx - ri, cy - ri, ri * 2.0f, ri * 2.0f);
+            p.setUsingNonZeroWinding (false);
+            g.setColour ((down || highlighted) ? juce::Colours::white : juce::Colour (0xffd4af37));
+            g.fillPath (p);
+        }
+    };
+    GearButton settingsBtn;
     SegmentedPill langPill, soundPill, sizePill;
     ToggleSwitch darkSwitch, ytSwitch;
     juce::Label settingsTitle, langTitle, langSub, darkTitle, darkSub, soundTitle, soundSub,

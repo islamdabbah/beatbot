@@ -9,6 +9,11 @@
 """
 import argparse, sys, os
 
+# keep stdout UTF-8 so the plugin decodes Arabic replies correctly on Windows
+if hasattr (sys.stdout, "reconfigure"):
+    try: sys.stdout.reconfigure (encoding="utf-8", errors="replace"); sys.stderr.reconfigure (encoding="utf-8", errors="replace")
+    except Exception: pass
+
 def main():
     p = argparse.ArgumentParser(prog="mixeldabbah", description="BeatBot - مولّد توزيع MIDI شرقي وغربي")
     sub = p.add_subparsers(dest="cmd", required=True)
