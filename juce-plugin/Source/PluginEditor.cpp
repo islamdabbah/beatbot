@@ -1,6 +1,19 @@
 #include "PluginEditor.h"
 #include <BinaryData.h>
 
+bool MixElDabbahEditor::smokeMode = false;
+
+// juce::String(const char*) widens UTF-8 bytes as ASCII/Latin-1, so any Arabic narrow
+// literal passed that way renders as mojibake. Every such literal goes through this.
+static juce::String U (const char* utf8) { return juce::String (juce::CharPointer_UTF8 (utf8)); }
+// StringArray's initializer_list takes const char* (same Latin-1 widening), so build it through U()
+static juce::StringArray utf8List (std::initializer_list<const char*> items)
+{
+    juce::StringArray a;
+    for (auto* s : items) a.add (U (s));
+    return a;
+}
+
 MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
     setSize (960, 920);
@@ -20,7 +33,7 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
     int i=0;
     for (auto& m : maqamat()) maqamBox.addItem (juce::String (juce::CharPointer_UTF8 (m.nameAr)) + " - " + m.id, ++i);
     for (int r=0;r<12;r++) rootBox.addItem (roots[r], r+1);
-    static const char* rhythmsAr[4] = {"مقسوم Maqsum","صعيدي Saidi","بلدي Baladi","واحدة Wahda"};
+    static const char* rhythmsAr[4] = {"مقسوم","صعيدي","بلدي","واحدة"};
     static const char* rhythmsEn[4] = {"Maqsum","Saidi","Baladi","Wahda"};
     for (int r=0;r<4;r++) rhythmBox.addItem (tr (rhythmsAr[r], rhythmsEn[r]), r+1);
     maqamBox.setSelectedId (1); rootBox.setSelectedId (8); rhythmBox.setSelectedId (1);
@@ -87,8 +100,8 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
     };
     addAndMakeVisible (listenBtn);
     refBtn.onClick = [this] { if (screen == 4) { ytPickerSearch(); return; } refIn.onReturnKey(); };
-    yesBtn.onClick = [this] { refSend ("أيوه", false); };
-    noBtn.onClick  = [this] { refSend ("لا", false); };
+    yesBtn.onClick = [this] { refSend (U ("أيوه"), false); };   // UTF-8: the engine matches these words
+    noBtn.onClick  = [this] { refSend (U ("لا"), false); };
     openYtBtn.onClick = [this] { if (refPlay.isObject() && refPlay["url"].toString().isNotEmpty()) juce::URL (refPlay["url"].toString()).launchInDefaultBrowser(); };
     yesBtn.setVisible (false); noBtn.setVisible (false); openYtBtn.setVisible (false);
     refLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd4af37));
@@ -103,9 +116,9 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
     // settings page — matches his approved 5-box mockup; all hidden until the gear opens it
     arabicUi = proc.uiArabic; darkMode = proc.uiDark;
     // pills are LTR-drawn, so options are ordered to LOOK right-to-left like his mockup (selected on the right)
-    langPill.setOptions ({ "EN", "عربي" });
-    soundPill.setOptions ({ "كتابة", "صوت + كتابة" });
-    sizePill.setOptions ({ "كبير", "عادي", "صغير" });
+    langPill.setOptions (utf8List ({ "EN", "عربي" }));
+    soundPill.setOptions (utf8List ({ "كتابة", "صوت + كتابة" }));
+    sizePill.setOptions (utf8List ({ "كبير", "عادي", "صغير" }));
     langPill.setSelected (arabicUi ? 1 : 0);
     soundPill.setSelected (proc.soundVoice ? 1 : 0);
     sizePill.setSelected (2 - proc.uiSize);
@@ -369,6 +382,15 @@ void MixElDabbahEditor::timerCallback()
 }
 
 // Credit text is the user's own wording, verbatim. Do not edit without his say-so.
+juce::String MixElDabbahEditor::uiTestState() const
+{
+    juce::String st;
+    st << "screen=" << screen << " settings=" << (int) settingsOpen << " home=" << (int) homeOpen
+       << " mode=" << mode << " ytSel=" << ytSelected << " needs=";
+    for (int i = 0; i < 4; ++i) st << (int) needSel[i];
+    return st;
+}
+
 juce::String MixElDabbahEditor::greetingText() { return juce::String (juce::CharPointer_UTF8 ("\xD8\xA7\xD8\xB2\xD9\x8A\xD9\x83\x20\xD9\x8A\xD8\xA7\x20\xD8\xA5\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85\xD8\x8C\x20\xD8\xB9\xD8\xA7\xD9\x85\xD9\x84\x20\xD8\xA5\xD9\x8A\xD9\x87\x20\xD8\xA7\xD9\x84\xD9\x86\xD9\x87\xD8\xA7\xD8\xB1\xD8\xAF\xD9\x87\xD8\x9F\x20\xD8\xA3\xD9\x86\xD8\xA7\x20\x42\x65\x61\x74\x42\x6F\x74\xD8\x8C\x20\xD9\x82\xD9\x88\xD9\x84\xD9\x8A\x20\xD8\xA5\xD9\x8A\xD9\x87\x20\xD8\xA7\xD9\x84\xD9\x84\xD9\x8A\x20\xD9\x81\xD9\x8A\x20\xD8\xAF\xD9\x85\xD8\xA7\xD8\xBA\xD9\x83\x20\xD9\x88\xD9\x86\xD8\xA8\xD8\xAF\xD8\xA3\x2E")); }
 juce::String MixElDabbahEditor::creditText() { return juce::String (juce::CharPointer_UTF8 ("\xD8\xAA\xD9\x85\x20\xD8\xAA\xD8\xB7\xD9\x88\xD9\x8A\xD8\xB1\xD9\x8A\x20\xD9\x85\xD9\x86\x20\xD8\xA7\xD9\x84\xD9\x85\xD9\x87\xD9\x86\xD8\xAF\xD8\xB3\x20\xD8\xA7\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85\x20\xD8\xAF\xD8\xA8\xD8\xA7\xD8\xAD")); }
 juce::String MixElDabbahEditor::phoneText() { return juce::String (juce::CharPointer_UTF8 ("\xD9\x84\xD9\x84\xD8\xAA\xD9\x88\xD8\xA7\xD8\xB5\xD9\x84\x20")) + "01091103633"; }
@@ -454,15 +476,15 @@ void MixElDabbahEditor::applyTheme()
         contentBox.clear (juce::dontSendNotification);
         for (int c = 0; c < 4; ++c) contentBox.addItem (tr (contentAr[c], contentEn[c]), c + 1);
         contentBox.setSelectedId (sel > 0 ? sel : 1, juce::dontSendNotification);
-        static const char* rhythmAr[4] = { "مقسوم Maqsum", "صعيدي Saidi", "بلدي Baladi", "واحدة Wahda" };
+        static const char* rhythmAr[4] = { "مقسوم", "صعيدي", "بلدي", "واحدة" };
         static const char* rhythmEn[4] = { "Maqsum", "Saidi", "Baladi", "Wahda" };
         const int rsel = rhythmBox.getSelectedId();
         rhythmBox.clear (juce::dontSendNotification);
         for (int r2 = 0; r2 < 4; ++r2) rhythmBox.addItem (tr (rhythmAr[r2], rhythmEn[r2]), r2 + 1);
         rhythmBox.setSelectedId (rsel > 0 ? rsel : 1, juce::dontSendNotification);
-        soundPill.setOptions (arabicUi ? juce::StringArray { "كتابة", "صوت + كتابة" }
+        soundPill.setOptions (arabicUi ? utf8List ({ "كتابة", "صوت + كتابة" })
                                        : juce::StringArray { "Typing", "Voice + typing" });
-        sizePill.setOptions (arabicUi ? juce::StringArray { "كبير", "عادي", "صغير" }
+        sizePill.setOptions (arabicUi ? utf8List ({ "كبير", "عادي", "صغير" })
                                       : juce::StringArray { "Large", "Normal", "Small" });
         chatIn.setTextToShowWhenEmpty (tr ("اكتب أو الصق هنا...", "Type or paste here..."), juce::Colours::grey);
         refIn.setTextToShowWhenEmpty (tr ("اسم أغنية أو لينك يوتيوب كمرجع...", "Song name or YouTube link as a reference..."), juce::Colours::grey);
@@ -707,6 +729,7 @@ void MixElDabbahEditor::computePlan()
 
 void MixElDabbahEditor::pickReferenceFile()
 {
+    if (smokeMode) return;   // headless: an OS dialog would block the harness
     chooser = std::make_unique<juce::FileChooser> (tr ("اختار الأغنية المرجعية", "Choose the reference song"), juce::File{}, "*.wav;*.mp3;*.flac;*.m4a");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
@@ -718,6 +741,7 @@ void MixElDabbahEditor::pickReferenceFile()
 
 void MixElDabbahEditor::pickInputFile()
 {
+    if (smokeMode) return;   // headless: an OS dialog would block the harness
     chooser = std::make_unique<juce::FileChooser> (tr ("اختار الأغنية من الجهاز", "Choose the song from your device"), juce::File{}, "*.wav;*.mp3;*.flac;*.m4a");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)

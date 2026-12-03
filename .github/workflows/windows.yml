@@ -128,6 +128,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "payload python cannot load the bundled demucs model offline" }
           Remove-Item Env:HF_HUB_OFFLINE
           echo "installer smoke test PASSED"
+      - name: UI smoke test (real editor, real screenshots, real audio)
+        shell: pwsh
+        env:
+          BEATBOT_SIDECAR_CMD: "python -m mixeldabbah service"
+        run: |
+          # build the harness next to the plugin (same source files, same compiler)
+          cmake --build juce-plugin/build --config Release --target BeatBotUiSmoke
+          if ($LASTEXITCODE -ne 0) { throw "UI smoke harness failed to build" }
+          $exe = Get-ChildItem -Recurse juce-plugin/build -Filter "BeatBotUiSmoke.exe" | Select-Object -First 1
+          if (-not $exe) { throw "BeatBotUiSmoke.exe not found" }
+          # a real audio file for the end-to-end analyze/arrange run
+          python -c "import numpy as np, scipy.io.wavfile as w; sr=22050; t=np.arange(int(sr*5))/sr; f=440*2**((55+12+3-69)/12); y=0.6*np.sin(2*np.pi*f*t)+0.2*np.sin(4*np.pi*f*t); w.write('smoke_audio.wav', sr, (y*32767*0.8).astype(np.int16))"
+          & $exe.FullName "ui_shots" "smoke_audio.wav"
+          $rc = $LASTEXITCODE
+          echo "UI smoke exit code: $rc"
+          if ($rc -ne 0) { throw "UI smoke test found problems (see ui_shots + log above)" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-smoke-shots
+          path: ui_shots/
+
       - uses: actions/upload-artifact@v4
         with:
           name: BeatBot-Setup

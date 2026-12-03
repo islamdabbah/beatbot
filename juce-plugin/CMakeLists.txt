@@ -32,3 +32,23 @@ target_link_libraries(MixElDabbah PRIVATE
     BeatBotAssets
     juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_extra
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+# ---- automated UI smoke harness -------------------------------------------------------
+# Launches the REAL editor (same classes as the VST3), walks every screen, saves real
+# screenshots and fails on mojibake / overlap / dead buttons / a hung progress screen.
+# Built and run on the Windows CI runner; FL Studio itself cannot be scripted there.
+juce_add_console_app(BeatBotUiSmoke PRODUCT_NAME "BeatBotUiSmoke")
+target_sources(BeatBotUiSmoke PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/MaqamEngine.cpp
+    Source/UiSmoke.cpp)
+target_compile_definitions(BeatBotUiSmoke PRIVATE
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
+if (MSVC)
+    target_compile_options(BeatBotUiSmoke PRIVATE /utf-8)
+endif()
+target_link_libraries(BeatBotUiSmoke PRIVATE
+    BeatBotAssets
+    juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_extra
+    juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

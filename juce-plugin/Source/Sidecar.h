@@ -3,6 +3,7 @@
 #include <juce_events/juce_events.h>
 #include <functional>
 #include <deque>
+#include <cstdlib>
 
 // Talks to the local Python service ("mixeldabbah service": one JSON line in,
 // one JSON line out). Runs on its own thread so the DAW audio/UI threads never
@@ -19,6 +20,8 @@ public:
     // no PATH dependency); else "py -3". Untested on Windows.
     static juce::String defaultCommand()
     {
+        if (auto* env = std::getenv ("BEATBOT_SIDECAR_CMD"))   // test harness / CI override
+            if (*env != 0) return juce::String (juce::CharPointer_UTF8 (env));
         // installer puts python in %ProgramData%\BeatBot\python (same path for every user)
         auto py = juce::File::getSpecialLocation (juce::File::commonApplicationDataDirectory)
                       .getChildFile ("BeatBot").getChildFile ("python").getChildFile ("python.exe");

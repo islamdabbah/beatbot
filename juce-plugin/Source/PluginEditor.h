@@ -8,6 +8,7 @@ class SegmentedPill : public juce::Component
 public:
     std::function<void(int)> onChange;
     void setOptions (const juce::StringArray& o) { options = o; repaint(); }
+    juce::StringArray getOptions() const { return options; }
     void setSelected (int i) { sel = juce::jlimit (0, juce::jmax (0, options.size() - 1), i); repaint(); }
     int getSelected() const { return sel; }
     void paint (juce::Graphics& g) override
@@ -183,6 +184,22 @@ private:
     // every UI string follows the selected language (his acceptance bar, Dec 3 FL run):
     // arabicUi -> Arabic everywhere, English -> English everywhere. CharPointer_UTF8 keeps the
     // Arabic bytes correct regardless of compiler codepage flags.
+public:
+    // ---- automated UI smoke harness hooks (drive the real editor, not a mock) ----
+    static bool smokeMode;                 // file choosers cannot open headless: skip them
+    void uiTestShowScreen (int s) { showScreen (s); }
+    void uiTestSettings (bool on) { showSettings (on); }
+    void uiTestLanguage (bool ar) { arabicUi = ar; proc.uiArabic = ar; applyTheme(); resized(); repaint(); }
+    void uiTestSetMode (int m) { setMode (m); }
+    void uiTestSetAudio (const juce::File& f) { selectedAudio = f; }
+    void uiTestStartRun() { startRun(); }
+    void uiTestRunArrangement() { runArrangement(); }
+    int  uiTestScreen() const { return screen; }
+    int  uiTestHitCount() const { return hitRects.size(); }
+    juce::Rectangle<int> uiTestHit (int i) const { return hitRects[i]; }
+    void uiTestInvoke (int i) { if (i >= 0 && i < hitActions.size() && hitActions[i] != nullptr) hitActions[i](); }
+    juce::String uiTestState() const;
+private:
     juce::String tr (const char* ar, const char* en) const
     { return arabicUi ? juce::String (juce::CharPointer_UTF8 (ar)) : juce::String (en); }
     juce::String modeHintText (int m) const;
