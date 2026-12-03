@@ -1,12 +1,6 @@
 #include "PluginEditor.h"
 #include <BinaryData.h>
 
-juce::String MixElDabbahEditor::tr (const char* ar, const char* en) const
-{
-    return arabicUi ? juce::String (juce::CharPointer_UTF8 (ar))
-                    : juce::String (juce::CharPointer_UTF8 (en));
-}
-
 MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
     setSize (960, 920);
