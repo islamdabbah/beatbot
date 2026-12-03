@@ -199,6 +199,8 @@ public:
     juce::Rectangle<int> uiTestHit (int i) const { return hitRects[i]; }
     void uiTestInvoke (int i) { if (i >= 0 && i < hitActions.size() && hitActions[i] != nullptr) hitActions[i](); }
     juce::String uiTestState() const;
+    int uiTestSkippedDialogs() const { return smokeDialogsSkipped; }
+    int smokeDialogsSkipped = 0;
 private:
     juce::String tr (const char* ar, const char* en) const
     { return arabicUi ? juce::String (juce::CharPointer_UTF8 (ar)) : juce::String (en); }

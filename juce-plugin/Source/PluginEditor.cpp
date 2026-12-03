@@ -729,7 +729,7 @@ void MixElDabbahEditor::computePlan()
 
 void MixElDabbahEditor::pickReferenceFile()
 {
-    if (smokeMode) return;   // headless: an OS dialog would block the harness
+    if (smokeMode) { ++smokeDialogsSkipped; return; }   // headless: an OS dialog would block the harness
     chooser = std::make_unique<juce::FileChooser> (tr ("اختار الأغنية المرجعية", "Choose the reference song"), juce::File{}, "*.wav;*.mp3;*.flac;*.m4a");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
@@ -741,7 +741,7 @@ void MixElDabbahEditor::pickReferenceFile()
 
 void MixElDabbahEditor::pickInputFile()
 {
-    if (smokeMode) return;   // headless: an OS dialog would block the harness
+    if (smokeMode) { ++smokeDialogsSkipped; return; }   // headless: an OS dialog would block the harness
     chooser = std::make_unique<juce::FileChooser> (tr ("اختار الأغنية من الجهاز", "Choose the song from your device"), juce::File{}, "*.wav;*.mp3;*.flac;*.m4a");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)

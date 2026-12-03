@@ -32,8 +32,8 @@ bool looksMojibake (const juce::String& s)
     int latin1 = 0, arabic = 0;
     for (auto c : s)
     {
-        const auto u = (juce_wchar) c;
-        if (u >= 0x80 && u <= 0xFF) ++latin1;
+        const auto u = (juce::juce_wchar) c;
+        if (u >= 0xC0 && u <= 0xFF && u != 0xD7 && u != 0xF7) ++latin1;   // À-ÿ except × ÷
         if (u >= 0x0600 && u <= 0x06FF) ++arabic;
         if (u == 0xFFFD) return true;                       // replacement char: broken decode
         if (u >= 0x2500 && u <= 0x25FF) return true;        // box drawing: missing glyph tofu
@@ -72,6 +72,8 @@ int countOverlaps (juce::Component& parent)
             if (a == nullptr || b == nullptr) continue;
             if (! a->isVisible() || ! b->isVisible()) continue;
             if (a->getWidth() < 8 || a->getHeight() < 8 || b->getWidth() < 8 || b->getHeight() < 8) continue;
+            const auto full = parent.getLocalBounds();
+            if (a->getBounds() == full || b->getBounds() == full) continue;   // full-bleed overlay layers
             if (dynamic_cast<juce::TextEditor*> (a) != nullptr && dynamic_cast<juce::TextEditor*> (b) != nullptr) continue;
             auto ia = a->getBounds().reduced (2);
             auto ib = b->getBounds().reduced (2);
@@ -181,12 +183,15 @@ int main (int argc, char* argv[])
             for (int i = 0; i < n; ++i)
             {
                 editor->uiTestShowScreen (s);
+                editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);   // paints: fills hitRects
                 const auto before = editor->uiTestState();
+                const auto dialogsBefore = editor->uiTestSkippedDialogs();
                 editor->uiTestInvoke (i);
                 editor->resized();
                 const auto after = editor->uiTestState();
-                // a click may navigate, toggle a selection, or start work; it must change SOMETHING
-                check (before != after || editor->uiTestHitCount() != n,
+                // a click may navigate, toggle a selection, or start work; it must change SOMETHING.
+                // File-picker zones are skipped in smoke mode (no OS dialog headless) - counted separately.
+                check (before != after || editor->uiTestSkippedDialogs() > dialogsBefore,
                        "screen " + juce::String (s) + " zone " + juce::String (i) + " " + tag + " does something");
             }
         }

@@ -44,7 +44,8 @@ target_sources(BeatBotUiSmoke PRIVATE
     Source/MaqamEngine.cpp
     Source/UiSmoke.cpp)
 target_compile_definitions(BeatBotUiSmoke PRIVATE
-    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
+    JUCE_MODAL_LOOPS_PERMITTED=1)   # runDispatchLoopUntil: the harness pumps the message loop while it waits
 if (MSVC)
     target_compile_options(BeatBotUiSmoke PRIVATE /utf-8)
 endif()
