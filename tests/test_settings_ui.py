@@ -33,6 +33,6 @@ ok("playChime" in ph and "chimeLeft" in pr, "sound mode drives an audible reply 
 ok("updateRefEnabled" in ed and "تعلّم من يوتيوب مقفول من الإعدادات" in ed,
    "YouTube-learning toggle gates the reference feature")
 # 5. About box still pinned at the bottom with his portrait and exact credit
-ok("aboutBoxBounds" in ed and "removeFromBottom (304)" in ed, "About box pinned at settings page bottom")
+ok("aboutBoxBounds" in ed and "removeFromBottom (aboutH)" in ed and "juce::jlimit (108, 200" in ed, "About box pinned at settings page bottom with clamped adaptive height")
 ok("islam_portrait_png" in ed, "his portrait embedded in the About box")
 print("ALL", n)
