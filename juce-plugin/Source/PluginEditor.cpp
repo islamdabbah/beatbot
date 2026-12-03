@@ -492,7 +492,7 @@ void MixElDabbahEditor::applyTheme()
 
 static void paintPortraitFrame (juce::Graphics& g, const juce::ImageComponent& comp)
 {
-    if (! comp.isVisible()) return;
+    if (! comp.isVisible() || comp.getHeight() < 24) return;   // hidden when the About box is too short
     g.setColour (juce::Colour (0xffd4af37));
     g.drawRoundedRectangle (comp.getBounds().toFloat().expanded (4.0f), 12.0f, 3.0f);
 }
@@ -594,7 +594,8 @@ void MixElDabbahEditor::resized()
             const int pw = juce::jmin (inner.getWidth(), 120);
             const int ph = juce::jmax (0, juce::jmin (pw * portraitImage.getHeight() / juce::jmax (1, portraitImage.getWidth()),
                                                       inner.getHeight() - 78));
-            portraitComp.setBounds (inner.removeFromTop (ph + 6).withSizeKeepingCentre (pw, ph));
+            if (ph >= 24) portraitComp.setBounds (inner.removeFromTop (ph + 6).withSizeKeepingCentre (pw, ph));
+            else          portraitComp.setBounds (0, 0, 0, 0);
             creditLabel.setBounds (inner.removeFromTop (26));
             phoneLabel.setBounds (inner.removeFromTop (22));
         }
@@ -602,13 +603,17 @@ void MixElDabbahEditor::resized()
     }
     auto r = getLocalBounds().reduced (20);
     r.removeFromTop (50);
+    // rows shrink proportionally at short window heights so the chat log never
+    // goes negative and controls never overlap (small DAW-hosted windows)
+    const float k = juce::jmin (1.0f, (float) juce::jmax (120, r.getHeight() - 64) / 472.0f);   // keeps the chat log >= ~20px and every row inside the window
+    auto rh = [k] (int h) { return juce::jmax (4, (int) (h * k)); };
     {
-        auto row = r.removeFromTop (40);
+        auto row = r.removeFromTop (rh (40));
         const int w = row.getWidth() / 4;
         for (int m = 0; m < 4; ++m) modeBtn[m].setBounds (row.removeFromLeft (w).reduced (3));
     }
     {
-        auto row = r.removeFromTop (36);
+        auto row = r.removeFromTop (rh (36));
         contentBox.setBounds (row.removeFromLeft (230));
         row.removeFromLeft (8);
         pickAudioBtn.setBounds (row.removeFromLeft (230));
@@ -617,32 +622,32 @@ void MixElDabbahEditor::resized()
         row.removeFromLeft (8);
         runBtn.setBounds (row.removeFromLeft (140));
     }
-    modeHint.setBounds (r.removeFromTop (28));
+    modeHint.setBounds (r.removeFromTop (rh (28)));
     {
-        auto row = r.removeFromTop (36);
+        auto row = r.removeFromTop (rh (36));
         refBtn.setBounds (row.removeFromRight (190));
         row.removeFromRight (6);
         noBtn.setBounds (row.removeFromRight (70)); row.removeFromRight (6);
         yesBtn.setBounds (row.removeFromRight (70)); row.removeFromRight (6);
         openYtBtn.setBounds (row.removeFromLeft (150)); row.removeFromLeft (6);
         refIn.setBounds (row);
-        refLabel.setBounds (r.removeFromTop (24));
+        refLabel.setBounds (r.removeFromTop (rh (24)));
        #if JUCE_WEB_BROWSER
-        if (ytPanel != nullptr) ytPanel->setBounds (r.removeFromTop (150));
+        if (ytPanel != nullptr && ytPanel->isVisible()) ytPanel->setBounds (r.removeFromTop (rh (150)));
        #endif
     }
-    r.removeFromTop (8);
-    maqamBox.setBounds (r.removeFromTop (36).removeFromLeft (220));
-    r.removeFromTop (8);
-    rootBox.setBounds (r.removeFromTop (36).removeFromLeft (220));
-    r.removeFromTop (8);
-    rhythmBox.setBounds (r.removeFromTop (36).removeFromLeft (220));
-    r.removeFromTop (12);
-    generateBtn.setBounds (r.removeFromTop (44).removeFromLeft (220));
-    r.removeFromTop (12);
-    dragLabel.setBounds (r.removeFromTop (60));
-    analysisLabel.setBounds (r.removeFromTop (40));
-    r.removeFromTop (8);
+    r.removeFromTop (rh (8));
+    maqamBox.setBounds (r.removeFromTop (rh (36)).removeFromLeft (220));
+    r.removeFromTop (rh (8));
+    rootBox.setBounds (r.removeFromTop (rh (36)).removeFromLeft (220));
+    r.removeFromTop (rh (8));
+    rhythmBox.setBounds (r.removeFromTop (rh (36)).removeFromLeft (220));
+    r.removeFromTop (rh (12));
+    generateBtn.setBounds (r.removeFromTop (rh (44)).removeFromLeft (220));
+    r.removeFromTop (rh (12));
+    dragLabel.setBounds (r.removeFromTop (rh (60)));
+    analysisLabel.setBounds (r.removeFromTop (rh (40)));
+    r.removeFromTop (rh (8));
     auto bottom = r.removeFromBottom (40);
     sendBtn.setBounds (bottom.removeFromRight (120));
     analyzeBtn.setBounds (bottom.removeFromRight (240));
