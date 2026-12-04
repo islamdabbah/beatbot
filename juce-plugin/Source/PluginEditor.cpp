@@ -23,6 +23,7 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
     chatIn.onReturnKey = [this]{ sendChat(); };
     sendBtn.onClick = [this]{ sendChat(); };
     analyzeBtn.onClick = [this]{
+        if (smokeMode) { ++smokeDialogsSkipped; return; }
         chooser = std::make_unique<juce::FileChooser> (tr ("اختار ملف صوت", "Choose an audio file"), juce::File{}, "*.wav;*.mp3;*.flac;*.m4a");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc) { if (fc.getResult().existsAsFile()) analyzeFile (fc.getResult()); });
@@ -79,6 +80,7 @@ MixElDabbahEditor::MixElDabbahEditor (MixElDabbahProcessor& p) : AudioProcessorE
     chatIn.setJustification (juce::Justification::centredRight);
     chatLog.setJustification (juce::Justification::topRight);
     pickAudioBtn.onClick = [this] {
+        if (smokeMode) { ++smokeDialogsSkipped; return; }
         chooser = std::make_unique<juce::FileChooser> (tr ("اختار ملف صوت", "Choose an audio file"), juce::File{}, "*.wav;*.mp3;*.flac;*.m4a");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc) {
@@ -364,12 +366,18 @@ void MixElDabbahEditor::analyzeFile (const juce::File& f)
     addChat ("BeatBot", tr ("بحلل: ", "Analyzing: ") + f.getFileName() + tr (" ... (ممكن ياخد وقت)", " ... (can take a while)"));
     auto* o = new juce::DynamicObject();
     o->setProperty ("cmd", "listen");
+    o->setProperty ("fast", true);
+    o->setProperty ("arabic_only", true);
     o->setProperty ("audio", f.getFullPathName());
     o->setProperty ("out", juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("mixeldabbah_listen").getFullPathName());
     proc.sidecar->send (juce::var (o), [this] (const juce::var& r) {
         if (! static_cast<bool> (r.getProperty ("ok", false)))
         { addChat (tr ("خطأ", "Error"), r.getProperty ("error", "no reply from the local engine").toString()); return; }
-        proc.lastAnalysis = r["report"]["maqam"].toString() + " / " + r["report"]["root"].toString();
+        auto rep = r["report"];
+        if (static_cast<bool> (rep.getProperty ("ok_maqam", false)))
+            proc.lastAnalysis = rep["maqam"].toString() + " / " + rep["root"].toString();
+        else
+            proc.lastAnalysis = tr ("مش متأكد", "Not sure");
         addChat ("BeatBot", r["text_ar"].toString());
     });
 }
@@ -619,6 +627,17 @@ void MixElDabbahEditor::resized()
         }
         return;
     }
+    if (! settingsOpen && ! homeOpen && screen == 4)
+    {
+        auto area4 = getLocalBounds().withTrimmedTop (90).reduced (48, 24);
+        const float fs = juce::jlimit (0.62f, 1.0f, juce::jmin (getWidth() / 960.0f, getHeight() / 920.0f) * 1.15f);
+        area4.removeFromTop ((int) (40 * fs + 8));
+        auto srow = area4.removeFromTop (36);
+        refBtn.setBounds (srow.removeFromRight (160));
+        srow.removeFromRight (8);
+        refIn.setBounds (srow);
+        return;
+    }
     auto r = getLocalBounds().reduced (20);
     r.removeFromTop (50);
     // rows shrink proportionally at short window heights so the chat log never
@@ -771,31 +790,72 @@ void MixElDabbahEditor::startRun()
     progressTitle = tr ("بيسمع صوتك…", "Listening to your voice...");
     progressSub = tr ("التحليل بيحدد المقام والدرجة، وبعدها الإصلاح بيمشي لحد ما الصوت ينضف",
                       "The analysis detects the maqam and key, then the repair runs until the voice is clean");
+    detectedBpm = 0.0;
+    detectedDurationSec = 0.0;
+    detectedSections = juce::var();
+    maqamUncertain = false;
+    maqamWarning = "";
     showScreen (6);   // analysis + repair progress
     juce::File f = pickedInput.existsAsFile() ? pickedInput : selectedAudio;
-    if (! f.existsAsFile())   // "من الـDAW": the capture file written by the processor (untested path)
+    if (! f.existsAsFile())   // "من الـDAW": the capture file written by the processor
         f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("beatbot_capture.wav");
     auto* o = new juce::DynamicObject();
     o->setProperty ("cmd", "listen");
+    o->setProperty ("fast", true);
+    o->setProperty ("arabic_only", true);
     o->setProperty ("audio", f.getFullPathName());
     o->setProperty ("out", juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("beatbot_listen").getFullPathName());
     proc.sidecar->send (juce::var (o), [this] (const juce::var& r)
     {
         if (static_cast<bool> (r.getProperty ("ok", false)) && r.hasProperty ("report"))
         {
-            detectedMaqam = r["report"]["maqam"].toString();
-            detectedRoot  = r["report"]["root"].toString();
+            auto rep = r["report"];
+            detectedBpm = (double) rep.getProperty ("bpm", 0.0);
+            detectedDurationSec = (double) rep.getProperty ("duration_s", 0.0);
+            detectedSections = rep.getProperty ("sections", juce::var());
+            const bool okMq = static_cast<bool> (rep.getProperty ("ok_maqam", true));
+            const auto mq = rep["maqam"].toString();
+            const auto rt = rep["root"].toString();
+            if (okMq && mq.isNotEmpty() && rt.isNotEmpty())
+            {
+                detectedMaqam = mq;
+                detectedRoot  = rt;
+                maqamUncertain = false;
+            }
+            else
+            {
+                detectedMaqam = tr ("مش متأكد", "Not sure");
+                detectedRoot  = "";
+                maqamUncertain = true;
+                if (auto* warns = rep["warnings"].getArray())
+                    if (warns->size() > 0)
+                        maqamWarning = (*warns)[0].toString();
+                if (maqamWarning.isEmpty())
+                    maqamWarning = tr ("التحليل ما اتأكدش من المقام، ارجع جرّب ملف أوضح أو اختار من الشات.",
+                                       "Maqam could not be confirmed; try a clearer file or pick in chat.");
+            }
         }
-        else { detectedMaqam = tr ("مش متأكد", "Not sure"); detectedRoot = ""; }
-        showScreen (7);   // his maqam/autotune confirm gate (repair already ran engine-side)
+        else
+        {
+            detectedMaqam = tr ("مش متأكد", "Not sure");
+            detectedRoot = "";
+            maqamUncertain = true;
+            maqamWarning = r.getProperty ("error", juce::var ("")).toString();
+        }
+        showScreen (7);   // his maqam/autotune confirm gate
     });
 }
 
 void MixElDabbahEditor::runArrangement()
 {
-    // screen 7 confirm = his maqam gate tap: build the arrangement on the CONFIRMED
-    // maqam/root via the adaptive stageflow (engine cmd flow_deliver, test-covered;
-    // THIS UI wiring is untested - no Windows UI test).
+    if (maqamUncertain || detectedMaqam.isEmpty() || detectedRoot.isEmpty())
+    {
+        addChat ("BeatBot", maqamWarning.isNotEmpty() ? maqamWarning
+                                                      : tr ("لازم نتأكد من المقام الأول قبل ما نوزّع. اكتبلي المقام في الشات.",
+                                                            "Please confirm the maqam first before arranging. Tell me the maqam in chat."));
+        showScreen (9);
+        return;
+    }
     progressTitle = tr ("بيبني التوزيع…", "Building the arrangement...");
     progressSub = tr ("المحرك بيرتب المراحل وبيراجع شغله لحد ما التراكت تجهز",
                       "The engine orders the stages and reviews its work until the tracks are ready");
@@ -806,6 +866,11 @@ void MixElDabbahEditor::runArrangement()
     o->setProperty ("cmd", "flow_deliver");
     o->setProperty ("maqam", detectedMaqam);
     o->setProperty ("root", detectedRoot);
+    if (detectedBpm > 0.0) o->setProperty ("bpm", detectedBpm);
+    if (detectedDurationSec > 0.0) o->setProperty ("duration_s", detectedDurationSec);
+    if (detectedSections.isArray()) o->setProperty ("sections", detectedSections);
+    o->setProperty ("allow_drum_fallback", true);
+    o->setProperty ("scan_system_kits", true);
     juce::File f = pickedInput.existsAsFile() ? pickedInput : selectedAudio;
     if (f.existsAsFile()) o->setProperty ("vocal", f.getFullPathName());
     o->setProperty ("out", juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("beatbot_deliver").getFullPathName());
@@ -1007,10 +1072,16 @@ void MixElDabbahEditor::paintScreens (juce::Graphics& g)
     if (screen == 7)   // ---------- detected maqam confirm gate ----------
     {
         arText (tr ("لقيت المقام", "I found the maqam"), area.removeFromTop ((int) (60 * fs + 10)), 20.0f * fs, grey, 1);
-        arText (detectedMaqam + (detectedRoot.isNotEmpty() ? tr (" على ", " on ") + detectedRoot : ""),
-                area.removeFromTop ((int) (70 * fs + 16)), juce::jmin (40.0f * fs, area.getHeight() / 5.0f), fg, 1);
-        arText (tr ("راجع المقام قبل ما أكمّل، لو مش مظبوط ارجع وغيّر المصدر", "Check the maqam before I continue, if it is wrong go back and change the source"), area.removeFromTop ((int) (30 * fs + 10)), 14.0f * fs, grey, 2);
-        bigButton (tr ("تمام، كمّل", "OK, continue"), area.withSizeKeepingCentre (juce::jmin (260, area.getWidth() - 40), 52).translated (0, 24),
+        juce::String mqLine = detectedMaqam + (detectedRoot.isNotEmpty() ? tr (" على ", " on ") + detectedRoot : "");
+        if (detectedBpm > 0.0) mqLine += "  (" + juce::String (juce::roundToInt (detectedBpm)) + " BPM)";
+        arText (mqLine, area.removeFromTop ((int) (70 * fs + 16)), juce::jmin (36.0f * fs, area.getHeight() / 5.0f), fg, 1);
+        const juce::String sub = maqamUncertain && maqamWarning.isNotEmpty()
+            ? maqamWarning
+            : tr ("راجع المقام والسرعة قبل ما أكمّل، لو مش مظبوط ارجع وغيّر المصدر",
+                  "Check the maqam and tempo before I continue; if wrong go back and change the source");
+        arText (sub, area.removeFromTop ((int) (40 * fs + 10)), 14.0f * fs, grey, 2);
+        bigButton (maqamUncertain ? tr ("اختار في الشات", "Pick in chat") : tr ("تمام، كمّل", "OK, continue"),
+                   area.withSizeKeepingCentre (juce::jmin (260, area.getWidth() - 40), 52).translated (0, 24),
                    [this] { runArrangement(); });
         backZone (5);
         return;
@@ -1044,4 +1115,31 @@ void MixElDabbahEditor::paintScreens (juce::Graphics& g)
                    [this] { showScreen (9); });
         return;
     }
+}
+
+int MixElDabbahEditor::uiTestAllChildButtonsCount() const
+{
+    int n = 0;
+    for (auto* c : getChildren())
+        if (dynamic_cast<juce::Button*> (c) != nullptr) ++n;
+    return n;
+}
+
+juce::String MixElDabbahEditor::uiTestClickChildButton (int idx)
+{
+    int cur = 0;
+    for (auto* c : getChildren())
+    {
+        if (auto* b = dynamic_cast<juce::Button*> (c))
+        {
+            if (cur == idx)
+            {
+                const juce::String nm = b->getButtonText().isNotEmpty() ? b->getButtonText() : b->getName();
+                b->triggerClick();
+                return nm;
+            }
+            ++cur;
+        }
+    }
+    return {};
 }

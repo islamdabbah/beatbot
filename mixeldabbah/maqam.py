@@ -97,6 +97,14 @@ FAMILIES = {
                      "minor_pentatonic", "blues", "whole_tone"],
 }
 
+WESTERN_SCALES = set(FAMILIES["غربي Western"])
+ARABIC_MAQAMAT = {k: v for k, v in MAQAMAT.items() if k not in WESTERN_SCALES}
+
+
+def is_arabic_maqam(name):
+    """True when `name` is an Arabic/Eastern maqam rather than a Western-only mode."""
+    return bool(name) and name.lower() in ARABIC_MAQAMAT
+
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 AR_NOTE = {"C": "دو", "D": "ري", "E": "مي", "F": "فا", "G": "صول", "A": "لا", "B": "سي"}
 

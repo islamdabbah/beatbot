@@ -36,7 +36,11 @@ def process_vocal(audio_path, maqam, root, outdir, sr=44100, max_shift_st=2.0,
     y = y * min(1.0, 10 ** (-1 / 20) / peak)
     out = os.path.join(outdir, "vocal_engineered.wav")
     sf.write(out, y.astype(np.float32), sr)
-    midi, hop = PC.pitch_track(y, sr)
-    notes = [m for _, _, m in PC.segment_notes(midi, hop, sr)]
+    shifted_any = any(abs(s.get("shift_st", 0.0)) >= 0.03 for s in rep["segments"])
+    if shifted_any:
+        midi, hop = PC.pitch_track(y, sr)
+        notes = [m for _, _, m in PC.segment_notes(midi, hop, sr)]
+    else:
+        notes = [s["to_midi"] for s in rep["segments"]]
     return {"wav": out, "notes": notes, "correction": rep["segments"],
             "flagged": rep["flagged_large_shifts"], "all_in_maqam": rep["all_in_maqam_after"]}

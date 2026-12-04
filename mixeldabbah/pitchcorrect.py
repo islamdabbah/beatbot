@@ -8,8 +8,18 @@ from . import maqam as MQ
 
 
 def pitch_track(y, sr, fmin=80.0, fmax=1000.0, hop=256):
-    """Monophonic pitch contour in MIDI (NaN where unvoiced). Uses librosa.pyin."""
+    """Monophonic pitch contour in MIDI (NaN where unvoiced). Uses librosa.pyin
+    at <=22050 Hz for fast tracking while returning `hop` in original `sr` samples."""
     import librosa
+    y = np.asarray(y, dtype=np.float32)
+    if sr > 24000:
+        step = max(1, int(round(sr / 22050.0)))
+        y_ds = y[::step]
+        sr_ds = sr / step
+        hop_ds = max(128, int(round(hop / step)))
+        f0, _, _ = librosa.pyin(y_ds, fmin=fmin, fmax=fmax, sr=sr_ds, hop_length=hop_ds)
+        midi = 69 + 12 * np.log2(f0 / 440.0)
+        return midi, hop_ds * step
     f0, _, _ = librosa.pyin(y, fmin=fmin, fmax=fmax, sr=sr, hop_length=hop)
     midi = 69 + 12 * np.log2(f0 / 440.0)
     return midi, hop

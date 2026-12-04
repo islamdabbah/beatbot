@@ -6,7 +6,7 @@ than any single one. Voters:
 Each voter returns scored candidates; we merge by weighted vote.
 """
 import numpy as np
-from .maqam import MAQAMAT, NOTE_NAMES
+from .maqam import MAQAMAT, ARABIC_MAQAMAT, NOTE_NAMES, is_arabic_maqam
 from .analysis import _pc24, detect_maqam
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -18,28 +18,37 @@ def _coverage(chroma, pcs, root):
     tonic_bonus = 0.1 * chroma[root] / total
     return inside / total + tonic_bonus
 
-def _templates_12():
+def _templates_12(arabic_only=True):
     """Fold each maqam's 24-EDO intervals to 12-TET pitch-class sets (quarter tones snap down)."""
     out = {}
-    for name, pcs in MAQAMAT.items():
+    catalog = ARABIC_MAQAMAT if arabic_only else MAQAMAT
+    for name, pcs in catalog.items():
         out[name] = {int(round(p)) % 12 for p in pcs}
     return out
 
-_T12 = _templates_12()
+_T12_ALL = _templates_12(arabic_only=False)
+_T12_AR = _templates_12(arabic_only=True)
 
 def _score_pcset(chroma, pcs):
     sub = chroma[list(pcs)]
     return float(sub.sum() / (chroma.sum() + 1e-9))
 
-def voter_templates_12(chroma, top=5):
+_PRIMARY_MAQAMAT = {"rast", "bayati", "hijaz", "kurd", "nahawand", "saba", "ajam", "sikah", "nikriz"}
+
+def voter_templates_12(chroma, top=5, arabic_only=True):
     res = []
-    for name, pcs in _T12.items():
+    t12 = _T12_AR if arabic_only else _T12_ALL
+    catalog = ARABIC_MAQAMAT if arabic_only else MAQAMAT
+    for name, pcs in t12.items():
+        has_q = any((iv % 1) != 0 for iv in catalog[name])
         best_r, best = 0, 0
         for r in range(12):
             s = _coverage(chroma, {(p + r) % 12 for p in pcs}, r)
             if s > best: best, best_r = s, r
-        res.append((best, name, NOTE_NAMES[best_r]))
-    res.sort(reverse=True)
+        # 12-TET chroma cannot see quarter tones: break exact 12-TET ties in favour of 12-TET scales
+        score = best - (0.005 if has_q else 0.0)
+        res.append((score, name, NOTE_NAMES[best_r]))
+    res.sort(key=lambda x: (-x[0], x[1] not in _PRIMARY_MAQAMAT, x[1]))
     return res[:top]
 
 _KRUMHANSL_MAJ = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
@@ -71,8 +80,10 @@ def chroma_from_midi(path):
                 counts[m.note % 12] += 1
     return counts
 
-def ensemble(path, top=5):
-    """Analyze a WAV/MP3/MID file with all voters and merge their votes."""
+def ensemble(path, top=5, arabic_only=True):
+    """Analyze a WAV/MP3/MID file with all voters and merge their votes.
+    When arabic_only=True, Western-only labels (ionian/aeolian) are never accepted as
+    Arabic maqam results and ties / low confidence are honestly flagged."""
     ext = path.lower().rsplit(".", 1)[-1]
     if ext in ("mid", "midi"):
         chroma = chroma_from_midi(path)
@@ -82,13 +93,41 @@ def ensemble(path, top=5):
         source = "audio"
     votes = {}
     per_voter = {}
-    for label, result in [("maqam_templates", voter_templates_12(chroma, top)),
-                          ("krumhansl", voter_krumhansl(chroma, 3))]:
-        per_voter[label] = [(n, r, round(s, 3)) for s, n, r in result]
-        w = 2.0 if label == "maqam_templates" else 1.0
-        for rank, (s, name, root) in enumerate(result):
+    tpl = voter_templates_12(chroma, top, arabic_only=arabic_only)
+    krum = voter_krumhansl(chroma, 3)
+    per_voter["maqam_templates"] = [(n, r, round(s, 3)) for s, n, r in tpl]
+    per_voter["krumhansl"] = [(n, r, round(s, 3)) for s, n, r in krum]
+    for rank, (s, name, root) in enumerate(tpl):
+        key = (name, root)
+        votes[key] = votes.get(key, 0.0) + 2.0 * s * (top - rank)
+    if not arabic_only:
+        for rank, (s, name, root) in enumerate(krum):
             key = (name, root)
-            votes[key] = votes.get(key, 0) + w * s * (top - rank)
+            votes[key] = votes.get(key, 0.0) + 1.0 * s * (top - rank)
     merged = sorted(votes.items(), key=lambda kv: -kv[1])
-    return {"source": source, "top": [(n, r, round(v, 2)) for (n, r), v in merged[:top]],
-            "voters": per_voter, "agree": len(merged) > 0 and merged[0][0] in [k for k, _ in merged[1:2]] or True}
+    top_list = [(n, r, round(v, 2)) for (n, r), v in merged[:top]]
+    # Real agreement: top maqam template root matches Krumhansl root (or top template score >= 0.7)
+    # AND no narrow tie between distinct pitch-class sets
+    tpl_top = tpl[0] if tpl else None
+    krum_top = krum[0] if krum else None
+    tied = False
+    if len(tpl) >= 2:
+        k0 = (tpl[0][2], tuple(MAQAMAT[tpl[0][1]]))
+        for s2, n2, r2 in tpl[1:]:
+            if (r2, tuple(MAQAMAT[n2])) != k0:
+                if abs(tpl[0][0] - s2) < 0.025:
+                    tied = True
+                break
+    low_conf = not tpl_top or tpl_top[0] < 0.55
+    root_agree = bool(tpl_top and krum_top and tpl_top[2] == krum_top[2])
+    refused = bool(arabic_only and (low_conf or (tied and not root_agree)))
+    return {
+        "source": source,
+        "top": top_list,
+        "voters": per_voter,
+        "agree": bool(tpl_top and root_agree and not tied and not low_conf),
+        "tied": tied,
+        "confidence": "low" if (low_conf or tied) else ("high" if root_agree and tpl_top[0] >= 0.75 else "medium"),
+        "refused": refused,
+        "reason_ar": ("النتيجة مش مؤكدة أو فيها تعادل بين مقامات، يفضّل تأكيد المقام بنفسك." if refused else None),
+    }

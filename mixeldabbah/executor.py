@@ -34,7 +34,8 @@ def run(mode, content, audio, outdir, proposal=None, plugin_dirs=None, preset_di
                     rep = None; res["notes"].append(f"full listen failed: {str(e)[:80]}")
                 if rep:
                     info["maqam"], info["root"], info["bpm"] = rep.get("maqam"), rep.get("root"), rep.get("bpm")
-                st(step, "done", maqam=info.get("maqam"), root=info.get("root"))
+                    info["duration_s"], info["sections"] = rep.get("duration_s"), rep.get("sections")
+                st(step, "done", maqam=info.get("maqam"), root=info.get("root"), bpm=info.get("bpm"))
             elif step == "consult":
                 if not proposal or proposal.get("status") != "approved":
                     st(step, "needs_user", why="proposal must be approved by the user before arranging")
@@ -45,10 +46,15 @@ def run(mode, content, audio, outdir, proposal=None, plugin_dirs=None, preset_di
             elif step == "deliver_midi_stems":
                 from . import pipeline as PL, instrument_match as IM
                 from .midi_engine import full_song_any
-                parts, bpm, _ = full_song_any(proposal["maqam"], proposal["root"], proposal["style"], seed=7)
+                use_bpm = proposal.get("bpm") or info.get("bpm")
+                parts, bpm, _ = full_song_any(
+                    proposal["maqam"], proposal["root"], proposal["style"], seed=7,
+                    bpm_override=use_bpm, target_seconds=info.get("duration_s"), vocal_sections=info.get("sections"),
+                )
                 plugs = IM.scan_plugins(plugin_dirs, probe=True)
-                man = PL.deliver(parts, proposal.get("bpm") or bpm, proposal["maqam"], proposal["root"],
-                                 proposal["style"], plugs, outdir, preset_dirs=preset_dirs)
+                man = PL.deliver(parts, bpm, proposal["maqam"], proposal["root"],
+                                 proposal["style"], plugs, outdir, preset_dirs=preset_dirs,
+                                 allow_drum_fallback=True, scan_system_kits=True)
                 res["files"]["manifest"] = os.path.join(outdir, "manifest.json")
                 if man.get("mix"): res["files"]["mix_master"] = os.path.join(outdir, man["mix"])
                 st(step, "done", missing=man.get("missing"))

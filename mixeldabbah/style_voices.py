@@ -21,7 +21,8 @@ def build(style_id, voices, structures, structure, maqam, root, octave=4, seed=1
     bar = TPQ * 4; s16 = bar // 16
     out = {v: [] for v in voices}
     bar_i = 0
-    for sec, nbars, prog in structures[structure]:
+    sec_list = structure if isinstance(structure, (list, tuple)) else structures[structure]
+    for sec, nbars, prog in sec_list:
         d = DENS.get(sec, 0.8)
         for b in range(nbars):
             deg = prog[b % len(prog)]; ch = chords[(deg - 1) % 7]["pitches"]; root_n = scale[(deg - 1) % 7]

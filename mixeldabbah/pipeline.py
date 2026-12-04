@@ -127,8 +127,9 @@ def _run_arrangement(ctx):
     present = [(ROLES_FOR_PART.get(k, k), k) for k in parts if parts[k]]
     say(f"بدوّر على الآلات المنصّبة عندك لـ {len(present)} تراكات…")
     match = IM.match_instruments([(r, "") for r, _ in present], plugins)
+    sample_dicts = [s for s in (ctx.get("samples") or ()) if isinstance(s, dict)]
     picks = A.match_assets([(r, "") for r, _ in present],
-                           kontakt=ctx["kontakt"], samples=ctx["samples"]) if (ctx["kontakt"] or ctx["samples"]) else {}
+                           kontakt=ctx["kontakt"], samples=sample_dicts) if (ctx["kontakt"] or sample_dicts) else {}
     samplers = [p["name"] for p in plugins if p.get("kind") == "instrument"
                 and any(k in p["name"].lower() for k in ("kontakt", "sampler", "sforzando", "halion"))]
     presets = PS.scan_presets(list(ctx["preset_dirs"])) if ctx["preset_dirs"] else []
@@ -155,8 +156,37 @@ def _run_arrangement(ctx):
         files[part].save(os.path.join(outdir, fname))
         tr = {"part": part, "role": role, "midi": fname, "plugin": plug, "rendered": None}
         if not plug:
-            manifest["missing"].append({"role": role, "why": "no installed instrument matched",
-                                        "asset_pick": pick})
+            drum_audio = None
+            if role in ("percussion", "drums"):
+                from . import drum_render as DR
+                kit = None
+                if ctx.get("kit_dirs") or ctx.get("samples") or ctx.get("scan_system_kits"):
+                    kit = DR.find_installed_drum_kit(
+                        list(ctx.get("kit_dirs") or ()) + list(ctx.get("samples") or ()),
+                        scan_defaults=bool(ctx.get("scan_system_kits")),
+                    )
+                if kit or ctx.get("allow_drum_fallback"):
+                    try:
+                        drum_audio, dinfo = DR.render_drum_midi(
+                            os.path.join(outdir, fname), sr=sr, kit=kit,
+                            allow_builtin_fallback=bool(ctx.get("allow_drum_fallback")),
+                        )
+                        wav = fname.replace(".mid", ".wav")
+                        sf.write(os.path.join(outdir, wav), drum_audio, sr)
+                        tr["rendered"] = wav
+                        tr["drum_source"] = dinfo["source"]
+                        tr["kit"] = dinfo["kit"]
+                        ctx["rendered"].append((role, drum_audio))
+                        ctx["tracks"].append(dict(part=part, **_stats(drum_audio)))
+                        if dinfo["source"].startswith("builtin"):
+                            manifest["notes"].append(f"{part}: {dinfo['kit']} (no drum VST3/kit installed)")
+                        else:
+                            manifest["notes"].append(f"{part}: rendered via installed kit '{dinfo['kit']}'")
+                    except Exception as e:
+                        manifest["missing"].append({"role": role, "why": str(e), "asset_pick": pick})
+            if drum_audio is None:
+                manifest["missing"].append({"role": role, "why": "no installed instrument matched",
+                                            "asset_pick": pick})
         elif role in ("percussion", "drums") and not by_path[plug]["kind"] == "instrument":
             manifest["missing"].append({"role": role, "why": f"{plug} is not a known instrument"})
         else:
@@ -270,7 +300,8 @@ def _run_master(ctx):
 
 def deliver(parts, bpm, maqam, root, style, plugins, outdir, density=0.5,
             allow_builtin=False, sr=44100, preset_dirs=(), emit=None,
-            kontakt=(), samples=(), vocal_audio=None, max_revisits=2):
+            kontakt=(), samples=(), vocal_audio=None, max_revisits=2,
+            allow_drum_fallback=False, scan_system_kits=False, bpm_source=None, kit_dirs=()):
     """Plan -> run the needed stages adaptively -> manifest. Same outputs as before,
     plus manifest['plan'] (the planner's Arabic plan, what the panel shows) and
     manifest['revisit_log'] (what was re-checked and why)."""
@@ -278,9 +309,11 @@ def deliver(parts, bpm, maqam, root, style, plugins, outdir, density=0.5,
     os.makedirs(outdir, exist_ok=True)
     ctx = {"song_parts": parts, "bpm": bpm, "maqam": maqam, "root": root, "style": style,
            "plugins": plugins, "outdir": outdir, "sr": sr, "preset_dirs": preset_dirs,
-           "kontakt": kontakt, "samples": samples, "allow_builtin": allow_builtin,
+           "kontakt": kontakt, "samples": samples, "kit_dirs": kit_dirs, "allow_builtin": allow_builtin,
+           "allow_drum_fallback": allow_drum_fallback, "scan_system_kits": scan_system_kits,
            "say": say, "rendered": [], "tracks": [],
            "manifest": {"maqam": maqam, "root": root, "style": style, "bpm": bpm,
+                        "bpm_source": bpm_source or "request",
                         "tracks": [], "missing": [], "notes": [], "asset_picks": {}}}
     if vocal_audio:
         ctx["vocal_audio"] = vocal_audio

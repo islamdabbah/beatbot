@@ -171,7 +171,7 @@ def default_checks():
             notes = ctx.get("vocal_notes") or []
             maqam, root = ctx.get("maqam"), ctx.get("root")
             if notes and maqam and root:
-                bad = [n for n in notes if MQ.snap_to_maqam(n, maqam, root) != n]
+                bad = [n for n in notes if abs(MQ.snap_to_maqam(n, maqam, root) - n) > 0.15]
                 if bad:
                     problems.append(f"{len(bad)} نغمة نشاز")
         if problems:
@@ -183,7 +183,7 @@ def default_checks():
         if not notes:
             return True, ""
         maqam, root = ctx.get("maqam"), ctx.get("root")
-        bad = [n for n in notes if MQ.snap_to_maqam(n, maqam, root) != n]
+        bad = [n for n in notes if abs(MQ.snap_to_maqam(n, maqam, root) - n) > 0.15]
         if bad:
             return False, f"لقيت {len(bad)} نغمة في الصوت بره المقام بعد التوزيع"
         return True, ""

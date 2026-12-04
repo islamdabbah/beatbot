@@ -2,14 +2,14 @@
 Pitch-class histogram (24-bin, quarter-tone resolution) matched against
 maqam templates. Tested: detects kurd/hijaz/bayati/rast from generated sets.
 """
-from .maqam import MAQAMAT, NOTE_NAMES, AR_NOTE
+from .maqam import MAQAMAT, ARABIC_MAQAMAT, NOTE_NAMES, AR_NOTE
 
 def _pc24(pitch):
     """Pitch -> quarter-tone pitch class 0..23 (0=C, 1=C+50c, 2=C#, ...)."""
     pc = pitch % 12
     return int(round(pc * 2)) % 24
 
-def detect_maqam(pitches, top=3):
+def detect_maqam(pitches, top=3, arabic_only=False):
     """pitches: list of MIDI pitches (floats ok, .5 = quarter sharp).
     Returns [(maqam, root_pc, score), ...] best first."""
     hist = [0.0] * 24
@@ -17,8 +17,9 @@ def detect_maqam(pitches, top=3):
         hist[_pc24(p)] += 1.0
     total = sum(hist) or 1.0
     hist = [h / total for h in hist]
+    catalog = ARABIC_MAQAMAT if arabic_only else MAQAMAT
     results = []
-    for name, ivs in MAQAMAT.items():
+    for name, ivs in catalog.items():
         for root in range(12):
             # template in 24-bin space
             tmpl = [0.0] * 24

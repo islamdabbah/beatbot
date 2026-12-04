@@ -161,6 +161,10 @@ private:
     juce::var refResults;                               // YouTube search results for the 3x2 grid
     juce::StringArray planLines, trackLines;
     juce::String detectedMaqam, detectedRoot;
+    double detectedBpm = 0.0, detectedDurationSec = 0.0;
+    juce::var detectedSections;
+    bool maqamUncertain = false;
+    juce::String maqamWarning;
     juce::String progressTitle, progressSub, tracksStatus;   // screen 6 header + screen 8 error line
     juce::File pickedReference, pickedInput;
     juce::Array<juce::Rectangle<int>> hitRects;
@@ -196,6 +200,17 @@ public:
                 if (b->isVisible() && b->isEnabled()) ++n;
         return n;
     }
+    int  uiTestAllChildButtonsCount() const;
+    juce::String uiTestClickChildButton (int idx);
+    void uiTestSetChatText (const juce::String& t) { chatIn.setText (t, juce::dontSendNotification); }
+    void uiTestSetRefText (const juce::String& t)  { refIn.setText (t, juce::dontSendNotification); }
+    juce::String uiTestChatLog() const { return chatLog.getText(); }
+    juce::String uiTestDetectedMaqam() const { return detectedMaqam; }
+    juce::String uiTestDetectedRoot() const  { return detectedRoot; }
+    double uiTestDetectedBpm() const         { return detectedBpm; }
+    bool uiTestIsMaqamUncertain() const      { return maqamUncertain; }
+    int  uiTestTrackCount() const            { return trackLines.size(); }
+    juce::String uiTestTracksStatus() const  { return tracksStatus; }
     void uiTestSettings (bool on) { showSettings (on); }
     void uiTestLanguage (bool ar) { arabicUi = ar; proc.uiArabic = ar; applyTheme(); resized(); repaint(); }
     void uiTestSetMode (int m) { setMode (m); }

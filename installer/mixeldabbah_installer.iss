@@ -35,6 +35,8 @@ WelcomeLabel2=مساعدك الشخصي في التوزيع والميكس وا�
 [Files]
 ; the plugin: standard VST3 folder, found automatically by FL Studio and any VST3 host after a plugin rescan
 Source: "payload\vst3\BeatBot.vst3\*"; DestDir: "{commonpf64}\Common Files\VST3\BeatBot.vst3"; Flags: recursesubdirs createallsubdirs ignoreversion
+; standalone desktop app (.exe)
+Source: "payload\standalone\BeatBot.exe"; DestDir: "{commonpf64}\BeatBot"; Flags: ignoreversion
 ; private python (embeddable 3.10) + packages + our engine, installed silently
 Source: "payload\python\*"; DestDir: "{commonappdata}\BeatBot\python"; Flags: recursesubdirs createallsubdirs ignoreversion
 
@@ -43,6 +45,10 @@ Source: "payload\models\*"; DestDir: "{commonappdata}\BeatBot\models"; Flags: re
 ; Microsoft VC++ runtime that torch and the plugin need, installed silently only if missing
 Source: "payload\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "payload\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
+
+[Icons]
+Name: "{autodesktop}\BeatBot"; Filename: "{commonpf64}\BeatBot\BeatBot.exe"; IconFilename: "{commonpf64}\BeatBot\BeatBot.exe"
+Name: "{autoprograms}\BeatBot"; Filename: "{commonpf64}\BeatBot\BeatBot.exe"; IconFilename: "{commonpf64}\BeatBot\BeatBot.exe"
 
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing web player runtime..."; Flags: waituntilterminated; Check: NeedsWebView2
@@ -53,6 +59,7 @@ Filename: "{sys}\attrib.exe"; Parameters: "+h ""{commonappdata}\BeatBot"""; Flag
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{commonappdata}\BeatBot"
+Type: filesandordirs; Name: "{commonpf64}\BeatBot"
 
 [Messages]
 FinishedLabel=BeatBot is installed. In your DAW, rescan plugins (FL Studio: Add > More plugins > Refresh), then add BeatBot like any effect on a track or the master.

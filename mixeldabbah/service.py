@@ -44,8 +44,18 @@ def handle(req):
         from . import instrument_match as IM
         return {"ok": True, "plugins": IM.scan_plugins(req.get("dirs"), probe=bool(req.get("probe")))}
     if cmd == "listen":
+        if req.get("fast") or req.get("vocal_only") or req.get("content") == "vocal":
+            from . import vocal_analyze as VA
+            from .maqam_names import ar as _ar
+            rep = VA.analyze_audio_fast(req["audio"], emit=_EMIT, arabic_only=req.get("arabic_only", True))
+            if rep.get("ok_maqam") and rep.get("maqam"):
+                mq_s = f"{_ar(rep['maqam'])} على {rep['root']}"
+            else:
+                mq_s = "مش متأكد من المقام"
+            bpm_s = f"، السرعة {rep['bpm']} BPM" if rep.get("bpm") else ""
+            return {"ok": True, "report": rep, "text_ar": f"المقام: {mq_s}{bpm_s}."}
         from . import master_analyzer as M
-        rep = M.analyze_master(req["audio"], req["out"], stems=req.get("stems"))
+        rep = M.analyze_master(req["audio"], req["out"], stems=req.get("stems"), emit=_EMIT)
         return {"ok": True, "report": rep, "text_ar": M.format_report(rep)}
     if cmd == "empty":
         from . import empty_sections as ES
@@ -76,26 +86,52 @@ def handle(req):
         return executor.run(req.get("mode"), req.get("content", "music"), req.get("audio"), req["out"],
                             proposal=req.get("proposal"), plugin_dirs=req.get("dirs"), preset_dirs=req.get("preset_dirs") or ())
     if cmd == "flow_deliver":
-        # Post-gate continuation of the confirmed screen flow: he confirmed the detected
-        # maqam/root on the gate screen (that tap IS the maqam gate), so generate on those
-        # values and run the adaptive repair-first stageflow (pipeline.deliver ->
-        # stageflow.run_adaptive) through arrangement/mix/master. Returns per-track Arabic
-        # summaries for the tracks screen. style: from the request once the needs screen
-        # feeds one; default mahragan (his main genre) until then - documented default,
-        # not a silent musical choice by the bot. Engine path is test-covered; the C++
-        # caller is not (no Windows UI test).
         from . import pipeline as PL, instrument_match as IM, maqam as MQ
         from .midi_engine import full_song_any
+        vocal_path = req.get("vocal")
+        vrep = None
+        if vocal_path and os.path.isfile(vocal_path):
+            from . import vocal_analyze as VA
+            vrep = VA.analyze_audio_fast(vocal_path, emit=_EMIT, arabic_only=req.get("arabic_only", True))
         mq, rt = req.get("maqam"), req.get("root")
+        if (not mq or mq == "auto") and vrep and vrep.get("ok_maqam"):
+            mq = vrep.get("maqam")
+        if (not rt or rt == "auto") and vrep and vrep.get("ok_maqam"):
+            rt = vrep.get("root")
         if not mq or not rt or mq not in MQ.MAQAMAT or rt not in MQ.NOTE_NAMES:
             return {"ok": False, "error": "maqam/root missing or unknown",
                     "reply_ar": "المقام والدرجة لازم يكونوا متأكدين قبل ما أبني التوزيع — ارجع خطوة وسمع تاني."}
+        if req.get("arabic_only", True) and not MQ.is_arabic_maqam(mq):
+            return {"ok": False, "error": f"non-Arabic scale refused: {mq}",
+                    "reply_ar": f"النتيجة ({mq}) سلم غربي مش مقام عربي — ارجع واختار أو أكد المقام العربي الصح."}
         style = req.get("style") or "mahragan"
-        parts, bpm, _ = full_song_any(mq, rt, style, seed=req.get("seed", 7))
+        req_bpm = req.get("bpm")
+        vocal_bpm = vrep.get("bpm") if vrep else None
+        if req_bpm and float(req_bpm) > 0:
+            bpm_override = float(req_bpm)
+            bpm_source = "vocal" if (vocal_bpm and abs(float(req_bpm) - float(vocal_bpm)) <= 1.0) else "request"
+        elif vocal_bpm:
+            bpm_override = float(vocal_bpm)
+            bpm_source = "vocal"
+        else:
+            bpm_override = None
+            bpm_source = "style_default"
+        target_seconds = req.get("duration_s") or (vrep.get("duration_s") if vrep else None)
+        vocal_sections = req.get("sections") or (vrep.get("sections") if vrep else None)
+        parts, bpm, _ = full_song_any(
+            mq, rt, style, seed=req.get("seed", 7),
+            bpm_override=bpm_override, target_seconds=target_seconds, vocal_sections=vocal_sections,
+        )
         plugs = IM.scan_plugins(req.get("dirs"), probe=True)
-        man = PL.deliver(parts, req.get("bpm") or bpm, mq, rt, style, plugs, req["out"],
-                         preset_dirs=req.get("preset_dirs") or (),
-                         vocal_audio=req.get("vocal"), emit=_EMIT)
+        man = PL.deliver(
+            parts, bpm, mq, rt, style, plugs, req["out"],
+            preset_dirs=req.get("preset_dirs") or (),
+            samples=req.get("samples") or (),
+            vocal_audio=vocal_path, emit=_EMIT,
+            allow_drum_fallback=req.get("allow_drum_fallback", True),
+            scan_system_kits=req.get("scan_system_kits", True),
+            bpm_source=bpm_source,
+        )
         ar = {"bass": "باص", "bass_808": "باص 808", "chords": "أورج", "lead": "ليد",
               "rhythm": "إيقاع", "perc": "بيركشن", "perc_kit": "درامز", "perc_riq": "رق",
               "perc_drum": "طبل", "hihat": "هايهات", "daff": "دف",
@@ -103,7 +139,8 @@ def handle(req):
               "pad": "باد", "accordion": "أكورديون", "stab": "ستاب", "vocal": "صوت"}
         tracks = [{"part": t["part"], "name": t["name"],
                    "name_ar": ar.get(t["part"], t["part"])} for t in man["layout"]]
-        return {"ok": True, "manifest": man, "tracks": tracks}
+        return {"ok": True, "manifest": man, "tracks": tracks,
+                "bpm": bpm, "bpm_source": bpm_source, "duration_s": target_seconds}
     if cmd == "flow":
         from . import arrangement_flow as AF
         reply, st, action = AF.step(req.get("text", ""), req.get("state"), os.path.join(req["out"], "options"),

@@ -76,6 +76,9 @@ def _vst3_category(path):
 def _probe_kind(path):
     """Load the plugin with pedalboard to ask whether it is an instrument or an
     effect. Slower; a broken plugin returns None instead of crashing the scan."""
+    low = os.path.basename(path).lower()
+    if "beatbot" in low or "mixeldabbah" in low or "fl studio vsti" in low:
+        return "instrument" if "vsti" in low else "effect"
     try:
         import pedalboard as pb
         pl = pb.load_plugin(path)
@@ -85,13 +88,15 @@ def _probe_kind(path):
 
 def scan_plugins(dirs=None, probe=False):
     found = []
-    for d in (dirs or WIN_DIRS):
+    for d in (WIN_DIRS if dirs is None else dirs):
         if not os.path.isdir(d):
             continue
         for root, subdirs, files in os.walk(d):
             for nm in list(subdirs) + files:
                 low = nm.lower()
                 if not (low.endswith(".vst3") or low.endswith(".dll")):
+                    continue
+                if "beatbot" in low or "mixeldabbah" in low or "fl studio vsti" in low:
                     continue
                 full = os.path.join(root, nm)
                 if low.endswith(".dll") and not root.lower().startswith(d.lower()):

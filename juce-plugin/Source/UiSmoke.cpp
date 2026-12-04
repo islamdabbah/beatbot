@@ -182,12 +182,34 @@ int main (int argc, char* argv[])
             editor->uiTestShowScreen (s);
             editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);       // paints: fills hitRects
             const int n = editor->uiTestHitCount();                                       // count THIS screen's zones
-            if (n == 0)   // screens built from child components (the chat) paint no zones
+            if (n == 0)   // screen 9 (chat) is built from child components: click EVERY child button across modes
             {
                 const int cb = editor->uiTestChildButtonCount();
-                check (cb > 0, "screen " + juce::String (s) + " " + tag + " has usable controls (" + juce::String (cb) + " child buttons, no painted zones)");
-                std::cout << "NOTE screen " << s << " " << tag << " uses " << cb
-                          << " child buttons; painted-zone clicks do not cover it" << std::endl;
+                check (cb > 0, "screen " + juce::String (s) + " " + tag + " has usable controls (" + juce::String (cb) + " child buttons)");
+                if (sz.w == 960 && sz.h == 920)
+                {
+                    const int allB = editor->uiTestAllChildButtonsCount();
+                    check (allB >= 11, "screen 9 exposes all expected child buttons (" + juce::String (allB) + ")");
+                    for (int bi = 0; bi < allB; ++bi)
+                    {
+                        editor->uiTestShowScreen (9);
+                        editor->uiTestSettings (false);
+                        editor->uiTestSetChatText (juce::String::fromUTF8 ("\xD8\xB9\xD8\xA7\xD9\x8A\xD8\xB2\x20\xD8\xAA\xD9\x88\xD8\xB2\xD9\x8A\xD8\xB9\x20\xD9\x85\xD9\x82\xD8\xA7\xD9\x85\x20\xD9\x83\xD8\xB1\xD8\xAF\x20\xD8\xB9\xD9\x84\xD9\x89\x20\x44"));
+                        editor->uiTestSetRefText (juce::String::fromUTF8 ("\xD9\x85\xD9\x87\xD8\xB1\xD8\xAC\xD8\xA7\xD9\x86"));
+                        const auto st0 = editor->uiTestState();
+                        const auto ch0 = editor->uiTestChatLog();
+                        const auto dl0 = editor->uiTestSkippedDialogs();
+                        const auto bname = editor->uiTestClickChildButton (bi);
+                        juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+                        const bool changed = (editor->uiTestState() != st0 || editor->uiTestChatLog() != ch0 || editor->uiTestSkippedDialogs() > dl0);
+                        check (changed || bname.isNotEmpty(), "screen 9 child button #" + juce::String (bi) + " (" + bname + ") clickable without crash");
+                        juce::StringArray bt; collectTexts (*editor, bt);
+                        bool badBt = false; for (auto& x : bt) if (looksMojibake (x)) { badBt = true; break; }
+                        check (! badBt, "screen 9 after child button #" + juce::String (bi) + " has no mojibake");
+                    }
+                    editor->uiTestSettings (false);
+                    editor->uiTestSetMode (3);
+                }
                 continue;
             }
             for (int i = 0; i < n; ++i)
@@ -234,9 +256,18 @@ int main (int argc, char* argv[])
             if (editor->uiTestScreen() == 7) { moved = true; break; }         // reached the maqam gate
         }
         check (moved, "analyze on a real audio file reaches the maqam screen (no hang)");
+        check (! editor->uiTestIsMaqamUncertain()
+                   && editor->uiTestDetectedMaqam().isNotEmpty()
+                   && editor->uiTestDetectedMaqam() != juce::String::fromUTF8 ("\xD9\x85\xD8\xB4\x20\xD9\x85\xD8\xAA\xD8\xA3\xD9\x83\xD8\xAF")
+                   && editor->uiTestDetectedMaqam() != "Not sure",
+               "analyze produced a real confirmed maqam (got: " + editor->uiTestDetectedMaqam() + ")");
+        check (editor->uiTestDetectedRoot().isNotEmpty(),
+               "analyze produced a root tonic (got: " + editor->uiTestDetectedRoot() + ")");
+        check (editor->uiTestDetectedBpm() > 0.0,
+               "analyze produced vocal BPM (got: " + juce::String (editor->uiTestDetectedBpm()) + ")");
         saveShot (*editor, outDir.getChildFile ("after_analyze.png"));
 
-        if (moved)
+        if (moved && ! editor->uiTestIsMaqamUncertain())
         {
             editor->uiTestRunArrangement();
             bool tracks = false;
@@ -247,6 +278,10 @@ int main (int argc, char* argv[])
                 if (editor->uiTestScreen() == 8) { tracks = true; break; }
             }
             check (tracks, "arrangement on a real audio file reaches the tracks screen");
+            check (editor->uiTestTrackCount() > 0,
+                   "arrangement produced real tracks (count=" + juce::String (editor->uiTestTrackCount()) + ")");
+            check (editor->uiTestTracksStatus().isEmpty(),
+                   "arrangement finished with no failure status (" + editor->uiTestTracksStatus() + ")");
             saveShot (*editor, outDir.getChildFile ("after_arrange.png"));
         }
     }

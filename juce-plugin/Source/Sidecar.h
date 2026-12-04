@@ -22,9 +22,14 @@ public:
     {
         if (auto* env = std::getenv ("BEATBOT_SIDECAR_CMD"))   // test harness / CI override
             if (*env != 0) return juce::String (juce::CharPointer_UTF8 (env));
-        // installer puts python in %ProgramData%\BeatBot\python (same path for every user)
-        auto py = juce::File::getSpecialLocation (juce::File::commonApplicationDataDirectory)
-                      .getChildFile ("BeatBot").getChildFile ("python").getChildFile ("python.exe");
+        // installer puts python in %ProgramData%\BeatBot\python (same path for every user);
+        // prefer pythonw.exe so Windows never flashes a black console window on DAW/desktop runs.
+        auto pyDir = juce::File::getSpecialLocation (juce::File::commonApplicationDataDirectory)
+                         .getChildFile ("BeatBot").getChildFile ("python");
+        auto pyw = pyDir.getChildFile ("pythonw.exe");
+        if (pyw.existsAsFile())
+            return pyw.getFullPathName().quoted() + " -m mixeldabbah service";
+        auto py = pyDir.getChildFile ("python.exe");
         if (py.existsAsFile())
             return py.getFullPathName().quoted() + " -m mixeldabbah service";
         return {};   // no system Python fallback: the installer always provides the private one
@@ -54,29 +59,35 @@ private:
             if (job.line.isEmpty()) { wake.wait (200); continue; }
 
             // JUCE's ChildProcess has no stdin pipe, so each request goes through a
-            // temp file: "<command> --request-file <path>" prints one JSON line.
-            auto reqFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                               .getNonexistentChildFile ("med_req", ".json");
+            // temp file and --reply-file receives the UTF-8 JSON reply (works cleanly
+            // under pythonw.exe without flashing a console window).
+            auto tmpDir  = juce::File::getSpecialLocation (juce::File::tempDirectory);
+            auto reqFile = tmpDir.getNonexistentChildFile ("med_req", ".json");
+            auto repFile = tmpDir.getNonexistentChildFile ("med_rep", ".json");
             reqFile.replaceWithText (job.line);
             juce::ChildProcess oneShot;
             juce::var parsed;
-            if (command.isNotEmpty() && oneShot.start (command + " --request-file \"" + reqFile.getFullPathName() + "\"",
-                               juce::ChildProcess::wantStdOut))
+            const auto cmdLine = command + " --request-file \"" + reqFile.getFullPathName()
+                                 + "\" --reply-file \"" + repFile.getFullPathName() + "\"";
+            if (command.isNotEmpty() && oneShot.start (cmdLine, juce::ChildProcess::wantStdOut))
             {
                 auto out = oneShot.readAllProcessOutput().trim();
-                parsed = juce::JSON::parse (out.fromLastOccurrenceOf ("\n", false, false).isNotEmpty()
-                                                ? out.fromLastOccurrenceOf ("\n", false, false) : out);
+                juce::String raw = repFile.existsAsFile() ? repFile.loadFileAsString().trim()
+                                                          : (out.fromLastOccurrenceOf ("\n", false, false).isNotEmpty()
+                                                                 ? out.fromLastOccurrenceOf ("\n", false, false) : out);
+                parsed = juce::JSON::parse (raw);
             }
             else
             {
                 auto* o = new juce::DynamicObject();
-                o->setProperty ("ok", false); o->setProperty ("error", command.isEmpty() ? juce::String ("internal engine not found: reinstall Mix El Dabbah")
+                o->setProperty ("ok", false); o->setProperty ("error", command.isEmpty() ? juce::String ("internal engine not found: reinstall BeatBot")
                                                                       : "could not start: " + command);
                 parsed = juce::var (o);
             }
             auto cb = job.reply;
             juce::MessageManager::callAsync ([cb, parsed] { if (cb) cb (parsed); });
             reqFile.deleteFile();
+            repFile.deleteFile();
         }
         running = false;
     }

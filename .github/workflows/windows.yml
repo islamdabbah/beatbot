@@ -21,12 +21,15 @@ jobs:
           Expand-Archive wv2.zip -DestinationPath wv2pkg/Microsoft.Web.WebView2.1.0.1901.177
           cmake -B juce-plugin/build -S juce-plugin -DJUCE_DIR=${{ github.workspace }}/juce-src -DCMAKE_BUILD_TYPE=Release -DJUCE_WEBVIEW2_PACKAGE_LOCATION=${{ github.workspace }}/wv2pkg
           cmake --build juce-plugin/build --config Release
-      - name: Find the .vst3
+      - name: Find the .vst3 and Standalone .exe
         shell: pwsh
         run: |
           $p = Get-ChildItem -Recurse -Directory juce-plugin/build -Filter "*.vst3" | Select-Object -First 1
           if (-not $p) { throw "no .vst3 produced" }
           "VST3_PATH=$($p.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $sa = Get-ChildItem -Recurse -File juce-plugin/build -Filter "BeatBot.exe" | Select-Object -First 1
+          if (-not $sa) { throw "no Standalone BeatBot.exe produced" }
+          "STANDALONE_PATH=$($sa.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: pluginval (loads and exercises the plugin on Windows)
         shell: pwsh
         run: |
@@ -67,11 +70,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
-      - name: Stage installer payload (vst3 + private python + deps + engine)
+      - name: Stage installer payload (vst3 + standalone + private python + deps + engine)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force installer/payload/vst3, installer/payload/python | Out-Null
+          New-Item -ItemType Directory -Force installer/payload/vst3, installer/payload/standalone, installer/payload/python | Out-Null
           Copy-Item -Recurse -Force $env:VST3_PATH "installer/payload/vst3/BeatBot.vst3"
+          Copy-Item -Force $env:STANDALONE_PATH "installer/payload/standalone/BeatBot.exe"
           Invoke-WebRequest https://www.python.org/ftp/python/3.10.11/python-3.10.11-embed-amd64.zip -OutFile pyembed.zip
           Expand-Archive pyembed.zip -DestinationPath installer/payload/python
           # let the embeddable python see site-packages (uncomment "import site")
@@ -138,9 +142,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "UI smoke harness failed to build" }
           $exe = Get-ChildItem -Recurse juce-plugin/build -Filter "BeatBotUiSmoke.exe" | Select-Object -First 1
           if (-not $exe) { throw "BeatBotUiSmoke.exe not found" }
-          # a real audio file for the end-to-end analyze/arrange run
+          # a real melodic audio file (Hijaz on D at 112 BPM) for the end-to-end analyze/arrange run
           # stdlib only: the interpreter on PATH here has no numpy (a later setup-python overrides the first)
-          python -c "import math, wave, struct; sr=22050; n=int(sr*5); f=523.25; w=wave.open('smoke_audio.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(b''.join(struct.pack('<h', int(0.5*32767*(math.sin(2*math.pi*f*i/sr)+0.3*math.sin(4*math.pi*f*i/sr)))) for i in range(n))); w.close()"
+          python -c "import math, wave, struct; sr=22050; step=60.0/112.0; notes=[62,63,66,67,69,70,74,70,69,67,66,63,62,63,66,62]; buf=[]; [buf.extend(int(0.45*32767*(math.sin(2*math.pi*(440*2**((m-69)/12))*i/sr)+0.3*math.sin(4*math.pi*(440*2**((m-69)/12))*i/sr))*min(1.0,i/(0.01*sr))*math.exp(-3.5*i/sr)) for i in range(int(step*sr))) for m in notes]; w=wave.open('smoke_audio.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(b''.join(struct.pack('<h', max(-32767,min(32767,x))) for x in buf)); w.close()"
           if (-not (Test-Path smoke_audio.wav)) { throw "smoke audio file was not created" }
           $audioPath = (Resolve-Path smoke_audio.wav).Path
           echo "smoke audio: $audioPath"

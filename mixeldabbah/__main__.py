@@ -44,6 +44,7 @@ def main():
 
     sp = sub.add_parser("service", help="JSON service for the plugin")
     sp.add_argument("--request-file", help="handle ONE request from this file and exit")
+    sp.add_argument("--reply-file", help="write JSON reply to this file (used with pythonw.exe)")
     lp = sub.add_parser("listen", help="حلّل ميكس كامل: مقام، آلات، تونة، نقص، وضع أوتو")
     lp.add_argument("audio"); lp.add_argument("--out", default="listen_out")
     lp.add_argument("--auto", action="store_true", help="تشريح ومعايرة مستويات تلقائي")
@@ -144,12 +145,18 @@ def main():
     if a.cmd == "service":
         from .service import main as _svc, handle
         if a.request_file:
-            import json, traceback
+            import json
             try:
-                out = handle(json.load(open(a.request_file, encoding="utf-8")))
+                out = handle(json.load(open(a.request_file, encoding="utf-8-sig")))
             except Exception as e:
                 out = {"ok": False, "error": str(e)[:300]}
-            print(json.dumps(out, ensure_ascii=False, default=str)); return 0
+            payload = json.dumps(out, ensure_ascii=False, default=str)
+            if a.reply_file:
+                with open(a.reply_file, "w", encoding="utf-8") as rf:
+                    rf.write(payload)
+            else:
+                print(payload)
+            return 0
         _svc(); return 0
 
     if a.cmd == "listen":

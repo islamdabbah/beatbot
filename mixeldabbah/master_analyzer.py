@@ -135,12 +135,12 @@ def _nearest_degree_cents(midi_val, pcs24):
                 best = d
     return best
 
-def detect_maqam_from_notes(midi_values):
+def detect_maqam_from_notes(midi_values, arabic_only=True):
     from .analysis import detect_maqam
     if not midi_values:
         return []
     # quarter-tone rounding keeps microtones in the histogram
-    return detect_maqam([round(v * 2) / 2 for v in midi_values], top=3)
+    return detect_maqam([round(v * 2) / 2 for v in midi_values], top=3, arabic_only=arabic_only)
 
 # ---------------------------------------------------------------- analysis
 def analyze_stem(path, maqam, root, global_cents=0.0, tol_ok=20, tol_off=35):
@@ -246,37 +246,63 @@ def stem_to_midi(stem_path, out_mid):
     from .audio2midi import transcribe_to_file
     return transcribe_to_file(stem_path, out_mid)
 
-def analyze_master(path, outdir, stems=None, style_id=None, do_midi=True, segment=None):
+def analyze_master(path, outdir, stems=None, style_id=None, do_midi=True, segment=None, emit=None):
     """Full pipeline. `stems` may be a {name: wav} dict (skips Demucs)."""
     os.makedirs(outdir, exist_ok=True)
     y, sr = _load(path)
+    from .vocal_analyze import estimate_tempo, analyze_vocal_structure, select_active_chunks
+    bpm = estimate_tempo(y, sr)
+    struct = analyze_vocal_structure(y, sr, bpm=bpm)
     if stems is None:
         stems = separate_stems(path, os.path.join(outdir, "stems"), segment=segment)
-    # Global reference offset = MEDIAN over the pitched stems, so one detuned
-    # instrument cannot drag the reference (a mix-wide estimate would).
+    # Global reference offset = MEDIAN over the pitched stems (sampled via chunks on long tracks)
     offs = []
     for sn, sp in stems.items():
         if sn == "drums":
             continue
         yy, ss = _load(sp)
         if len(yy) and float(np.sqrt(np.mean(yy ** 2))) > 1e-3:
-            offs.append(global_tuning_cents(yy, ss))
-    gc = float(np.median(offs)) if offs else global_tuning_cents(y, sr)
+            a, b = select_active_chunks(yy, ss, chunk_sec=20.0, max_chunks=1)[0]
+            offs.append(global_tuning_cents(yy[a:b], ss))
+    gc = float(np.median(offs)) if offs else global_tuning_cents(y[:min(len(y), sr * 25)], sr)
     # maqam from melodic stems (vocals, other, guitar, piano, bass)
     all_notes = []
     for s in ("vocals", "other", "guitar", "piano", "lead"):
         if s in stems:
             yy, ss = _load(stems[s])
-            # remove this stem's own consistent offset so one detuned instrument
-            # does not smear the scale (the offset is reported separately)
-            mf = _hz_to_midi(track_pitch(yy, ss))
-            own = global_tuning_cents(yy, ss) / 100.0
-            all_notes += [m for m, n in _segment_notes(mf - own)]
-    if not all_notes:  # no stems named like that: use whole mix
-        all_notes = [m for m, n in _segment_notes(_hz_to_midi(track_pitch(y, sr)) - gc / 100.0)]
-    det = detect_maqam_from_notes(all_notes)
-    maqam, root = (det[0][0], det[0][1]) if det else ("kurd", "D")
+            chunks = select_active_chunks(yy, ss, chunk_sec=16.0, max_chunks=4)
+            own = global_tuning_cents(yy[chunks[0][0]:chunks[0][1]], ss) / 100.0 if chunks else gc / 100.0
+            for a, b in chunks:
+                seg = yy[a:b]
+                mf = _hz_to_midi(track_pitch(seg, ss))
+                all_notes += [m for m, n in _segment_notes(mf - own)]
+    if not all_notes:  # no stems named like that: use whole mix chunks
+        for a, b in select_active_chunks(y, sr, chunk_sec=16.0, max_chunks=4):
+            all_notes += [m for m, n in _segment_notes(_hz_to_midi(track_pitch(y[a:b], sr)) - gc / 100.0)]
+    det = detect_maqam_from_notes(all_notes, arabic_only=True)
+    tied = False
+    if len(det) >= 2 and abs(det[0][2] - det[1][2]) < 0.04:
+        pcs0 = set(maqam_pcs24(det[0][0], det[0][1]))
+        pcs1 = set(maqam_pcs24(det[1][0], det[1][1]))
+        # Relative modes (e.g. kurd/D vs ajam/A#) share identical pitch classes; break by start/end note.
+        # Different pitch-class sets (e.g. rast/F vs mahur/F vs nairuz/F) stay flagged as a real tie.
+        if pcs0 != pcs1:
+            tied = True
+        elif all_notes:
+            end_pc = int(round(all_notes[-1] * 2)) % 24
+            start_pc = int(round(all_notes[0] * 2)) % 24
+            r0 = (NOTE_NAMES.index(det[0][1]) * 2) % 24
+            r1 = (NOTE_NAMES.index(det[1][1]) * 2) % 24
+            if r1 in (end_pc, start_pc) and r0 not in (end_pc, start_pc):
+                det[0], det[1] = det[1], det[0]
+    low_conf = not det or det[0][2] < 0.30
+    maqam, root = (det[0][0], det[0][1]) if (det and not low_conf and not tied) else (None, None)
     report = {"global_tuning_cents": round(gc, 1), "maqam": maqam, "root": root,
+              "bpm": bpm, "duration_s": struct["duration_s"], "sections": struct["sections"],
+              "maqam_status": "tie" if tied else ("low_confidence" if low_conf else "ok"),
+              "maqam_confidence": "low" if (tied or low_conf) else "medium",
+              "ok_maqam": bool(maqam and root),
+              "tied": tied,
               "maqam_candidates": det, "instruments": {}}
     rms = {}
     for name, p in stems.items():
@@ -284,7 +310,7 @@ def analyze_master(path, outdir, stems=None, style_id=None, do_midi=True, segmen
         rms[name] = float(np.sqrt(np.mean(yy ** 2))) if len(yy) else 0.0
         en, ar, icon = STEM_INFO.get(name, (name, name, "other"))
         entry = {"name_en": en, "name_ar": ar, "icon": icon, "rms": round(rms[name], 4)}
-        if name != "drums":
+        if name != "drums" and maqam and root:
             rep = analyze_stem(p, maqam, root, gc)
             entry["analysis"] = rep
             entry["verdict"] = tuning_verdict(rep)
@@ -301,7 +327,7 @@ def analyze_master(path, outdir, stems=None, style_id=None, do_midi=True, segmen
     report["range_gaps"] = gaps
     miss = missing_roles(rms)
     report["missing_roles"] = miss
-    if miss or gaps:
+    if (miss or gaps) and maqam and root:
         from .dialect_detect import suggest_style
         sid = style_id or suggest_style(maqam, None)
         report["fill_style"] = sid
@@ -309,7 +335,9 @@ def analyze_master(path, outdir, stems=None, style_id=None, do_midi=True, segmen
     return report
 
 def format_report(rep, lang="ar"):
-    L = [f"المقام: {rep['maqam']} على {rep['root']}  (انحراف التونة العام {rep['global_tuning_cents']} سنت)"]
+    mq_str = f"{rep['maqam']} على {rep['root']}" if rep.get("maqam") else "مش متأكد (تعادل أو أدلة ضعيفة)"
+    bpm_str = f"، السرعة: {rep['bpm']} BPM" if rep.get("bpm") else ""
+    L = [f"المقام: {mq_str}{bpm_str}  (انحراف التونة العام {rep['global_tuning_cents']} سنت)"]
     for name, e in rep["instruments"].items():
         v = e.get("verdict")
         L.append(f"- {e['name_ar']}: " + (v[2] if v else "—"))

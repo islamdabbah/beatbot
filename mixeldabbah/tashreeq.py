@@ -6,15 +6,19 @@ labels in clear space.
 CLI: python3 -m mixeldabbah.tashreeq IMAGE --maqam kurd --root G --out out.png [--layout layout.json]
 """
 import argparse, json
-import numpy as np, cv2
-from PIL import Image, ImageDraw, ImageFont
-import arabic_reshaper
-from bidi.algorithm import get_display
+import numpy as np
 from .maqam import MAQAMAT, AR_NOTE, NOTE_NAMES
+
+
+def _cv2():
+    import cv2
+    return cv2
+
 
 G = (60, 235, 60)
 
 def detect_buttons(img):
+    cv2 = _cv2()
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     gray = cv2.medianBlur(gray, 5)
     circles = cv2.HoughCircles(gray, cv2.HOUGH_GRADIENT, dp=1.2, minDist=28,
@@ -62,6 +66,10 @@ def maqam_marks(maqam, root):
     return marks
 
 def annotate(img_path, maqam, root, out_path, layout_path=None):
+    cv2 = _cv2()
+    from PIL import Image, ImageDraw, ImageFont
+    import arabic_reshaper
+    from bidi.algorithm import get_display
     img = cv2.imread(img_path)
     layout = None
     if layout_path:
