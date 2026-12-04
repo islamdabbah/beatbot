@@ -260,7 +260,9 @@ int main (int argc, char* argv[])
                    && editor->uiTestDetectedMaqam().isNotEmpty()
                    && editor->uiTestDetectedMaqam() != juce::String::fromUTF8 ("\xD9\x85\xD8\xB4\x20\xD9\x85\xD8\xAA\xD8\xA3\xD9\x83\xD8\xAF")
                    && editor->uiTestDetectedMaqam() != "Not sure",
-               "analyze produced a real confirmed maqam (got: " + editor->uiTestDetectedMaqam() + ")");
+               "analyze produced a real confirmed maqam (got: " + editor->uiTestDetectedMaqam()
+                   + ", warn=" + editor->uiTestMaqamWarning()
+                   + ", dbg=" + editor->uiTestLastSidecarDebug() + ")");
         check (editor->uiTestDetectedRoot().isNotEmpty(),
                "analyze produced a root tonic (got: " + editor->uiTestDetectedRoot() + ")");
         check (editor->uiTestDetectedBpm() > 0.0,

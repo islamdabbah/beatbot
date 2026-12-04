@@ -211,6 +211,8 @@ public:
     bool uiTestIsMaqamUncertain() const      { return maqamUncertain; }
     int  uiTestTrackCount() const            { return trackLines.size(); }
     juce::String uiTestTracksStatus() const  { return tracksStatus; }
+    juce::String uiTestMaqamWarning() const  { return maqamWarning; }
+    juce::String uiTestLastSidecarDebug() const { return proc.sidecar ? proc.sidecar->getLastDebug() : juce::String{}; }
     void uiTestSettings (bool on) { showSettings (on); }
     void uiTestLanguage (bool ar) { arabicUi = ar; proc.uiArabic = ar; applyTheme(); resized(); repaint(); }
     void uiTestSetMode (int m) { setMode (m); }

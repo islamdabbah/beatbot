@@ -23,15 +23,16 @@ public:
         if (auto* env = std::getenv ("BEATBOT_SIDECAR_CMD"))   // test harness / CI override
             if (*env != 0) return juce::String (juce::CharPointer_UTF8 (env));
         // installer puts python in %ProgramData%\BeatBot\python (same path for every user);
-        // prefer pythonw.exe so Windows never flashes a black console window on DAW/desktop runs.
+        // JUCE ChildProcess::start with wantStdOut|wantStdErr uses CREATE_NO_WINDOW on Windows,
+        // so python.exe runs hidden without flashing a console while preserving stderr/stdout diagnostics.
         auto pyDir = juce::File::getSpecialLocation (juce::File::commonApplicationDataDirectory)
                          .getChildFile ("BeatBot").getChildFile ("python");
-        auto pyw = pyDir.getChildFile ("pythonw.exe");
-        if (pyw.existsAsFile())
-            return pyw.getFullPathName().quoted() + " -m mixeldabbah service";
         auto py = pyDir.getChildFile ("python.exe");
         if (py.existsAsFile())
             return py.getFullPathName().quoted() + " -m mixeldabbah service";
+        auto pyw = pyDir.getChildFile ("pythonw.exe");
+        if (pyw.existsAsFile())
+            return pyw.getFullPathName().quoted() + " -m mixeldabbah service";
         return {};   // no system Python fallback: the installer always provides the private one
     }
 
@@ -44,6 +45,7 @@ public:
     }
 
     bool isRunning() const { return running.load(); }
+    juce::String getLastDebug() const { const juce::ScopedLock sl (lock); return lastDebug; }
 
 private:
     struct Job { juce::String line; Reply reply; };
@@ -59,24 +61,40 @@ private:
             if (job.line.isEmpty()) { wake.wait (200); continue; }
 
             // JUCE's ChildProcess has no stdin pipe, so each request goes through a
-            // temp file and --reply-file receives the UTF-8 JSON reply (works cleanly
-            // under pythonw.exe without flashing a console window).
+            // temp file and --reply-file receives the UTF-8 JSON reply cleanly.
             auto tmpDir  = juce::File::getSpecialLocation (juce::File::tempDirectory);
             auto reqFile = tmpDir.getNonexistentChildFile ("med_req", ".json");
             auto repFile = tmpDir.getNonexistentChildFile ("med_rep", ".json");
             reqFile.replaceWithText (job.line);
             juce::ChildProcess oneShot;
             juce::var parsed;
-            const auto cmdLine = command + " --request-file \"" + reqFile.getFullPathName()
-                                 + "\" --reply-file \"" + repFile.getFullPathName() + "\"";
-            if (command.isNotEmpty() && oneShot.start (cmdLine, juce::ChildProcess::wantStdOut))
+            juce::StringArray tokens;
+            tokens.addTokens (command, true);
+            for (auto& tok : tokens)
+                tok = tok.unquoted();
+            tokens.add ("--request-file");
+            tokens.add (reqFile.getFullPathName());
+            tokens.add ("--reply-file");
+            tokens.add (repFile.getFullPathName());
+            if (command.isNotEmpty() && oneShot.start (tokens, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
             {
                 auto out = oneShot.readAllProcessOutput().trim();
                 oneShot.waitForProcessToFinish (180000);
+                const auto rc = oneShot.getExitCode();
                 juce::String raw = repFile.existsAsFile() ? repFile.loadFileAsString().trim()
                                                           : (out.fromLastOccurrenceOf ("\n", false, false).isNotEmpty()
                                                                  ? out.fromLastOccurrenceOf ("\n", false, false) : out);
                 parsed = juce::JSON::parse (raw);
+                if (! parsed.isObject())
+                {
+                    auto* o = new juce::DynamicObject();
+                    o->setProperty ("ok", false);
+                    o->setProperty ("error", "sidecar invalid JSON (rc=" + juce::String (rc) + "): "
+                                             + (raw.isNotEmpty() ? raw : out).substring (0, 240));
+                    parsed = juce::var (o);
+                }
+                const juce::ScopedLock sl (lock);
+                lastDebug = "cmd=" + command + " rc=" + juce::String (rc) + " rep=" + juce::String ((int) repFile.existsAsFile()) + " out=" + out.substring (0, 200);
             }
             else
             {
@@ -84,6 +102,8 @@ private:
                 o->setProperty ("ok", false); o->setProperty ("error", command.isEmpty() ? juce::String ("internal engine not found: reinstall BeatBot")
                                                                       : "could not start: " + command);
                 parsed = juce::var (o);
+                const juce::ScopedLock sl (lock);
+                lastDebug = "start_failed cmd=" + command;
             }
             auto cb = job.reply;
             juce::MessageManager::callAsync ([cb, parsed] { if (cb) cb (parsed); });
@@ -106,7 +126,7 @@ private:
         queue.clear();
     }
 
-    juce::String command;
+    juce::String command, lastDebug;
     juce::CriticalSection lock;
     juce::WaitableEvent wake;
     std::deque<Job> queue;
