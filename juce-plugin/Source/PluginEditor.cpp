@@ -795,6 +795,7 @@ void MixElDabbahEditor::startRun()
     detectedSections = juce::var();
     maqamUncertain = false;
     maqamWarning = "";
+    const uint32_t tok = ++activeRunToken;
     showScreen (6);   // analysis + repair progress
     juce::File f = pickedInput.existsAsFile() ? pickedInput : selectedAudio;
     if (! f.existsAsFile())   // "من الـDAW": the capture file written by the processor
@@ -805,8 +806,9 @@ void MixElDabbahEditor::startRun()
     o->setProperty ("arabic_only", true);
     o->setProperty ("audio", f.getFullPathName());
     o->setProperty ("out", juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("beatbot_listen").getFullPathName());
-    proc.sidecar->send (juce::var (o), [this] (const juce::var& r)
+    proc.sidecar->send (juce::var (o), [this, tok] (const juce::var& r)
     {
+        if (tok != activeRunToken) return;
         if (static_cast<bool> (r.getProperty ("ok", false)) && r.hasProperty ("report"))
         {
             auto rep = r["report"];
@@ -861,6 +863,7 @@ void MixElDabbahEditor::runArrangement()
                       "The engine orders the stages and reviews its work until the tracks are ready");
     planLines.clear();
     tracksStatus = "";
+    const uint32_t tok = ++activeRunToken;
     showScreen (6);
     auto* o = new juce::DynamicObject();
     o->setProperty ("cmd", "flow_deliver");
@@ -874,8 +877,9 @@ void MixElDabbahEditor::runArrangement()
     juce::File f = pickedInput.existsAsFile() ? pickedInput : selectedAudio;
     if (f.existsAsFile()) o->setProperty ("vocal", f.getFullPathName());
     o->setProperty ("out", juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("beatbot_deliver").getFullPathName());
-    proc.sidecar->send (juce::var (o), [this] (const juce::var& r)
+    proc.sidecar->send (juce::var (o), [this, tok] (const juce::var& r)
     {
+        if (tok != activeRunToken) return;
         trackLines.clear();
         if (static_cast<bool> (r.getProperty ("ok", false)))
         {
@@ -1065,7 +1069,7 @@ void MixElDabbahEditor::paintScreens (juce::Graphics& g)
             arText (juce::String (step++) + ". " + pl, area.removeFromTop (stepH), 15.0f * fs, grey, 1);
         auto r = juce::Rectangle<int> (24, getHeight() - 56, 120, 32);
         arText (tr ("إلغاء ✕", "Cancel ✕"), r, 15.0f * fs, grey, 1);
-        zone (r, [this] { showScreen (5); });
+        zone (r, [this] { ++activeRunToken; showScreen (5); });
         return;
     }
 

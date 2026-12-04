@@ -165,6 +165,7 @@ private:
     juce::var detectedSections;
     bool maqamUncertain = false;
     juce::String maqamWarning;
+    uint32_t activeRunToken = 0;
     juce::String progressTitle, progressSub, tracksStatus;   // screen 6 header + screen 8 error line
     juce::File pickedReference, pickedInput;
     juce::Array<juce::Rectangle<int>> hitRects;

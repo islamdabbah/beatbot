@@ -242,49 +242,54 @@ int main (int argc, char* argv[])
         check (! bad, "mode " + juce::String (m) + " text decodes cleanly");
     }
 
-    // ---- real audio through the real engine path (analyze), with a timeout ----
+    // ---- real audio through the real engine path (analyze), with a fresh processor/sidecar ----
     if (audio.existsAsFile())
     {
-        editor->uiTestSetAudio (audio);
-        editor->uiTestShowScreen (5);
-        editor->uiTestStartRun();
+        MixElDabbahProcessor proc2;
+        proc2.prepareToPlay (44100.0, 512);
+        std::unique_ptr<juce::AudioProcessorEditor> ed2 (proc2.createEditor());
+        auto* e2 = dynamic_cast<MixElDabbahEditor*> (ed2.get());
+        e2->setSize (960, 920);
+        e2->uiTestSetAudio (audio);
+        e2->uiTestShowScreen (5);
+        e2->uiTestStartRun();
         bool moved = false;
         const auto deadline = juce::Time::getMillisecondCounter() + 180000;   // 3 min budget
         while (juce::Time::getMillisecondCounter() < deadline)
         {
             juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
-            if (editor->uiTestScreen() == 7) { moved = true; break; }         // reached the maqam gate
+            if (e2->uiTestScreen() == 7) { moved = true; break; }         // reached the maqam gate
         }
         check (moved, "analyze on a real audio file reaches the maqam screen (no hang)");
-        check (! editor->uiTestIsMaqamUncertain()
-                   && editor->uiTestDetectedMaqam().isNotEmpty()
-                   && editor->uiTestDetectedMaqam() != juce::String::fromUTF8 ("\xD9\x85\xD8\xB4\x20\xD9\x85\xD8\xAA\xD8\xA3\xD9\x83\xD8\xAF")
-                   && editor->uiTestDetectedMaqam() != "Not sure",
-               "analyze produced a real confirmed maqam (got: " + editor->uiTestDetectedMaqam()
-                   + ", warn=" + editor->uiTestMaqamWarning()
-                   + ", dbg=" + editor->uiTestLastSidecarDebug() + ")");
-        check (editor->uiTestDetectedRoot().isNotEmpty(),
-               "analyze produced a root tonic (got: " + editor->uiTestDetectedRoot() + ")");
-        check (editor->uiTestDetectedBpm() > 0.0,
-               "analyze produced vocal BPM (got: " + juce::String (editor->uiTestDetectedBpm()) + ")");
-        saveShot (*editor, outDir.getChildFile ("after_analyze.png"));
+        check (! e2->uiTestIsMaqamUncertain()
+                   && e2->uiTestDetectedMaqam().isNotEmpty()
+                   && e2->uiTestDetectedMaqam() != juce::String::fromUTF8 ("\xD9\x85\xD8\xB4\x20\xD9\x85\xD8\xAA\xD8\xA3\xD9\x83\xD8\xAF")
+                   && e2->uiTestDetectedMaqam() != "Not sure",
+               "analyze produced a real confirmed maqam (got: " + e2->uiTestDetectedMaqam()
+                   + ", warn=" + e2->uiTestMaqamWarning()
+                   + ", dbg=" + e2->uiTestLastSidecarDebug() + ")");
+        check (e2->uiTestDetectedRoot().isNotEmpty(),
+               "analyze produced a root tonic (got: " + e2->uiTestDetectedRoot() + ")");
+        check (e2->uiTestDetectedBpm() > 0.0,
+               "analyze produced vocal BPM (got: " + juce::String (e2->uiTestDetectedBpm()) + ")");
+        saveShot (*e2, outDir.getChildFile ("after_analyze.png"));
 
-        if (moved && ! editor->uiTestIsMaqamUncertain())
+        if (moved && ! e2->uiTestIsMaqamUncertain())
         {
-            editor->uiTestRunArrangement();
+            e2->uiTestRunArrangement();
             bool tracks = false;
             const auto dl2 = juce::Time::getMillisecondCounter() + 180000;
             while (juce::Time::getMillisecondCounter() < dl2)
             {
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
-                if (editor->uiTestScreen() == 8) { tracks = true; break; }
+                if (e2->uiTestScreen() == 8) { tracks = true; break; }
             }
             check (tracks, "arrangement on a real audio file reaches the tracks screen");
-            check (editor->uiTestTrackCount() > 0,
-                   "arrangement produced real tracks (count=" + juce::String (editor->uiTestTrackCount()) + ")");
-            check (editor->uiTestTracksStatus().isEmpty(),
-                   "arrangement finished with no failure status (" + editor->uiTestTracksStatus() + ")");
-            saveShot (*editor, outDir.getChildFile ("after_arrange.png"));
+            check (e2->uiTestTrackCount() > 0,
+                   "arrangement produced real tracks (count=" + juce::String (e2->uiTestTrackCount()) + ")");
+            check (e2->uiTestTracksStatus().isEmpty(),
+                   "arrangement finished with no failure status (" + e2->uiTestTracksStatus() + ")");
+            saveShot (*e2, outDir.getChildFile ("after_arrange.png"));
         }
     }
     else
