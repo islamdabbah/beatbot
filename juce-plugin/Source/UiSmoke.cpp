@@ -182,7 +182,14 @@ int main (int argc, char* argv[])
             editor->uiTestShowScreen (s);
             editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);       // paints: fills hitRects
             const int n = editor->uiTestHitCount();                                       // count THIS screen's zones
-            check (n > 0, "screen " + juce::String (s) + " " + tag + " has clickable zones (" + juce::String (n) + ")");
+            if (n == 0)   // screens built from child components (the chat) paint no zones
+            {
+                const int cb = editor->uiTestChildButtonCount();
+                check (cb > 0, "screen " + juce::String (s) + " " + tag + " has usable controls (" + juce::String (cb) + " child buttons, no painted zones)");
+                std::cout << "NOTE screen " << s << " " << tag << " uses " << cb
+                          << " child buttons; painted-zone clicks do not cover it" << std::endl;
+                continue;
+            }
             for (int i = 0; i < n; ++i)
             {
                 editor->uiTestShowScreen (s);

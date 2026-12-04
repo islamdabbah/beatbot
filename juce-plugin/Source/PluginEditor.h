@@ -187,7 +187,15 @@ private:
 public:
     // ---- automated UI smoke harness hooks (drive the real editor, not a mock) ----
     static bool smokeMode;                 // file choosers cannot open headless: skip them
-    void uiTestShowScreen (int s) { showScreen (s); }
+    void uiTestShowScreen (int s) { showScreen (s); hitRects.clear(); hitActions.clear(); }   // zones are per screen
+    int  uiTestChildButtonCount() const
+    {
+        int n = 0;
+        for (auto* c : getChildren())
+            if (auto* b = dynamic_cast<juce::Button*> (c))
+                if (b->isVisible() && b->isEnabled()) ++n;
+        return n;
+    }
     void uiTestSettings (bool on) { showSettings (on); }
     void uiTestLanguage (bool ar) { arabicUi = ar; proc.uiArabic = ar; applyTheme(); resized(); repaint(); }
     void uiTestSetMode (int m) { setMode (m); }
