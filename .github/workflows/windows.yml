@@ -134,17 +134,15 @@ jobs:
           echo "installer smoke test PASSED"
       - name: UI smoke test (real editor, real screenshots, real audio)
         shell: pwsh
-        env:
-          BEATBOT_SIDECAR_CMD: "python -m mixeldabbah service"
         run: |
           # build the harness next to the plugin (same source files, same compiler)
           cmake --build juce-plugin/build --config Release --target BeatBotUiSmoke
           if ($LASTEXITCODE -ne 0) { throw "UI smoke harness failed to build" }
           $exe = Get-ChildItem -Recurse juce-plugin/build -Filter "BeatBotUiSmoke.exe" | Select-Object -First 1
           if (-not $exe) { throw "BeatBotUiSmoke.exe not found" }
-          # a real melodic audio file (Hijaz on D at 112 BPM) for the end-to-end analyze/arrange run
+          # a real melodic audio file (7-degree Hijaz on D at 112 BPM) for the end-to-end analyze/arrange run
           # stdlib only: the interpreter on PATH here has no numpy (a later setup-python overrides the first)
-          python -c "import math, wave, struct; sr=22050; step=60.0/112.0; notes=[62,63,66,67,69,70,74,70,69,67,66,63,62,63,66,62]; buf=[]; [buf.extend(int(0.45*32767*(math.sin(2*math.pi*(440*2**((m-69)/12))*i/sr)+0.3*math.sin(4*math.pi*(440*2**((m-69)/12))*i/sr))*min(1.0,i/(0.01*sr))*math.exp(-3.5*i/sr)) for i in range(int(step*sr))) for m in notes]; w=wave.open('smoke_audio.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(b''.join(struct.pack('<h', max(-32767,min(32767,x))) for x in buf)); w.close()"
+          python -c "import math, wave, struct; sr=22050; step=60.0/112.0; notes=[62,63,66,67,69,70,72,74,72,70,69,67,66,63,62,63,66,67,69,70,72,70,66,62]; buf=[]; [buf.extend(int(0.45*32767*(math.sin(2*math.pi*(440*2**((m-69)/12))*i/sr)+0.3*math.sin(4*math.pi*(440*2**((m-69)/12))*i/sr))*min(1.0,i/(0.01*sr))*math.exp(-2.0*i/sr)) for i in range(int(step*sr))) for m in notes]; w=wave.open('smoke_audio.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(b''.join(struct.pack('<h', max(-32767,min(32767,x))) for x in buf)); w.close()"
           if (-not (Test-Path smoke_audio.wav)) { throw "smoke audio file was not created" }
           $audioPath = (Resolve-Path smoke_audio.wav).Path
           echo "smoke audio: $audioPath"

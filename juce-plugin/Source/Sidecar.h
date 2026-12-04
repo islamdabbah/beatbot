@@ -72,6 +72,7 @@ private:
             if (command.isNotEmpty() && oneShot.start (cmdLine, juce::ChildProcess::wantStdOut))
             {
                 auto out = oneShot.readAllProcessOutput().trim();
+                oneShot.waitForProcessToFinish (180000);
                 juce::String raw = repFile.existsAsFile() ? repFile.loadFileAsString().trim()
                                                           : (out.fromLastOccurrenceOf ("\n", false, false).isNotEmpty()
                                                                  ? out.fromLastOccurrenceOf ("\n", false, false) : out);
